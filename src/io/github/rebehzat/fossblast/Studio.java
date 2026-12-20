@@ -8,6 +8,11 @@ final class Studio {
     static final int ICE = 0xff63f5e1, WHITE = 0xfff7f8ff, SOFT = 0xffc7cfef, GOLD = 0xffffce66;
     static final int[] TINT = {0, 0xff22dccb, 0xffff9661, 0xffab7aff, 0xffff669a,
                                       0xff49b9ff, 0xffffcd43, 0xff86df62};
+    private static final int[] SPECTRUM = {0xffff719d,0xffffa361,0xffffdd64,0xff85ed86,
+                                            0xff52f8ec,0xff63baff,0xffbf89ff,0xffff719d};
+    static int spectrum(int i) { return SPECTRUM[i%7]; }
+    private final Shader switchRim=new LinearGradient(193,0,271,0,SPECTRUM,null,Shader.TileMode.CLAMP);
+
     static final String[] NAMES = {"", "Teal", "Tangerine", "Lilac", "Rose", "Azure", "Gold", "Lime"};
     static final Typeface STRONG = Typeface.create("sans-serif-black", Typeface.NORMAL);
     static final Typeface MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
@@ -112,7 +117,7 @@ final class Studio {
         c.restore();
     }
 
-    void title(float y) {
+    void title(float y,boolean hyper) {
         p.setTextAlign(Paint.Align.CENTER);
         logo(39,y);
         p.setTypeface(STRONG);
@@ -122,8 +127,22 @@ final class Studio {
         c.drawText("FOSS", x + p.measureText("FOSS")/2, y+2, fill(WHITE));
         c.drawText("Blast", x + p.measureText("FOSS") + p.measureText("Blast")/2, y+2, fill(ICE));
         p.setLetterSpacing(.145f);
-        label("CLASSIC ENDLESS", x+56,y+14,10.4f,SOFT,BOLD,118);
+        label(hyper ? "HYPER ENDLESS" : "CLASSIC ENDLESS",x+56,y+14,10.4f,hyper ? GOLD : SOFT,BOLD,118);
         p.setLetterSpacing(0);
+    }
+
+    void modeSwitch(float y,boolean hyper) {
+        box(193,y-16,271,y+18,16,0x91070e28);
+        fill(ICE);
+        if (!hyper) p.setShader(switchRim);
+        c.drawRoundRect(193,y-16,271,y+16,16,16,p);
+        box(194.5f,y-14.5f,269.5f,y+14.5f,15,0xff242550);
+        if (hyper) {
+            label("Classic",232,y,14,ICE,BOLD,62);
+        } else {
+            poly(GOLD,212,y-9,204,y+1,209,y+1,207,y+9,216,y-2,211,y-2);
+            label("Hyper",239,y,14,WHITE,BOLD,47);
+        }
     }
 
     void crown(float x, float y) {
@@ -151,7 +170,7 @@ final class Studio {
     }
 
     // Cached backdrop includes the empty wells and tray, so a drag only redraws the pieces.
-    Bitmap scenery(int w, int h, float left, float top, float unit, float board, float tray) {
+    Bitmap scenery(int w, int h, float left, float top, float unit, float board, float tray, boolean hyper) {
         Bitmap bg = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         on(new Canvas(bg));
         c.drawRect(0,0,w,h,blend(0,0,0,h,0xff10132f,0xff202054));
@@ -169,6 +188,22 @@ final class Studio {
         poly(0x186c83ff,r,bottom-211,r,bottom,143,bottom);
         poly(0x166564fa,r,bottom-211,312,bottom-38,143,bottom);
         poly(0x1956ffe6,r,bottom-61,312,bottom-38,241,bottom);
+        if (hyper) {
+            halo(50,board-53,300,0x6da633b3);
+            halo(357,tray-48,260,0x6035cadf);
+            halo(175,bottom+32,230,0x73c740af);
+            // Narrow prismatic bands at the margins leave the play surface dark.
+            for (int i=0;i<7;i++) {
+                float offset=i*8;
+                path.rewind();
+                path.moveTo(l-10,bottom-110+offset);
+                path.cubicTo(95,bottom-12+offset,315,bottom-210+offset,r+15,tray+offset);
+                fill(alpha(spectrum(i),.18f)).setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(5);
+                c.drawPath(path,p);
+            }
+            for (int j=0;j<12;j++) star(18+j*33,board-19-(j%3)*3,2+j%3,alpha(spectrum(j),.82f));
+        }
         Random sky = new Random(91);
         for (int i=0; i<110; i++) {
             float x=l+sky.nextFloat()*(r-l), y=sky.nextFloat()*bottom;
@@ -179,6 +214,10 @@ final class Studio {
         box(12,board-6,388,board+370,23,0x66050724);
         c.drawRoundRect(13,board-11,387,board+363,22,22,
             blend(40,board-12,283,board+364,0xff777dd0,0xff423f88));
+        if (hyper) {
+            fill(WHITE).setShader(new LinearGradient(12,board,387,board+208,SPECTRUM,null,Shader.TileMode.CLAMP));
+            c.drawRoundRect(12,board-12,388,board+364,23,23,p);
+        }
         box(14.5f,board-9.5f,385.5f,board+361.5f,21,0xff111535);
         box(19,board-5,381,board+357,16,0xff0a102c);
         for (int i=0;i<64;i++) {
@@ -189,6 +228,12 @@ final class Studio {
         }
         box(13,tray-64,387,tray+64,24,0x910e1334);
         outline(13,tray-64,387,tray+64,24,1,0x3e96a0ff);
+        if (hyper) {
+            for (int i=0;i<3;i++) {
+                float x=76+124*i;
+                for (int j=0;j<7;j++) line(x-27+j*8,tray+56,x-22+j*8,tray+56,2,alpha(spectrum(j+i),.86f));
+            }
+        }
         for (int x : new int[]{138,262}) line(x,tray-28,x,tray+28,1,0x426876b3);
         for (int i=1;i<TINT.length;i++) gems[i]=makeGem(TINT[i], Math.max(100, (int) (unit*53)));
         c=null;

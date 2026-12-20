@@ -4,4 +4,6 @@
     <application android:label="FOSSBlast instrumented checks" />
     <instrumentation android:name="io.github.rebehzat.fossblast.DeviceTest"
         android:targetPackage="io.github.rebehzat.fossblast" />
+    <instrumentation android:name="io.github.rebehzat.fossblast.HomeTest"
+        android:targetPackage="io.github.rebehzat.fossblast" />
 </manifest>

@@ -10,6 +10,16 @@ public final class Pieces {
     /** All puzzle shapes. Each consecutive block of ALL.length draws is a bag. */
     public static final Shape[] ALL = buildCatalog();
 
+    // 24 draws: three singles, six dominoes, six short bars, four corners,
+    // three squares and two long bars. Shuffle independently of board state.
+    private static final int[] HYPER = {0,0,0, 1,1,1,2,2,2, 3,3,3,4,4,4, 5,6,7,8, 11,11,11, 9,10};
+
+    static final int HYPER_SIZE = HYPER.length;
+
+    static int hyperAt(long seed, int drawIndex) {
+        return HYPER[shuffle(seed,drawIndex,HYPER.length)];
+    }
+
     private static final long GAMMA = 0x9E3779B97F4A7C15L;
 
     /** One fixed-orientation polyomino in its normalized, top-left bounding box. */
@@ -43,11 +53,14 @@ public final class Pieces {
      * @throws IllegalArgumentException if {@code drawIndex} is negative
      */
     public static int at(long seed, int drawIndex) {
+        return shuffle(seed,drawIndex,ALL.length);
+    }
+
+    private static int shuffle(long seed,int drawIndex,int n) {
         if (drawIndex < 0) {
             throw new IllegalArgumentException("drawIndex must not be negative: " + drawIndex);
         }
 
-        final int n = ALL.length;
         final int bagIndex = drawIndex / n;
         final int offset = drawIndex % n;
 

@@ -82,6 +82,60 @@ public final class DeviceTest extends Instrumentation {
         event(end,px,py);
     }
 
+    private void secondFinger(float x,float y) {
+        MotionEvent.PointerProperties a=new MotionEvent.PointerProperties();
+        MotionEvent.PointerProperties b=new MotionEvent.PointerProperties();
+        a.id=0;
+        b.id=4;
+        MotionEvent.PointerCoords c=new MotionEvent.PointerCoords();
+        MotionEvent.PointerCoords d=new MotionEvent.PointerCoords();
+        c.x=view.left+x*view.unit;
+        c.y=view.top+y*view.unit;
+        d.x=c.x+60;
+        d.y=c.y+40;
+        MotionEvent e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),
+            MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),2,
+            new MotionEvent.PointerProperties[]{a,b},new MotionEvent.PointerCoords[]{c,d},
+            0,0,1,1,0,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,0);
+        view.dispatchTouchEvent(e);
+        e.recycle();
+    }
+
+    private void interruptedStreams() {
+        String old=view.game.save();
+        float x=68,y=view.board+116;
+        event(MotionEvent.ACTION_DOWN,76,view.tray);
+        event(MotionEvent.ACTION_MOVE,x,y);
+        view.onWindowFocusChanged(false);
+        view.onWindowFocusChanged(true);
+        event(MotionEvent.ACTION_UP,x,y);
+        check(old.equals(view.game.save()),"focus loss committed a drag");
+        event(MotionEvent.ACTION_DOWN,76,view.tray);
+        event(MotionEvent.ACTION_MOVE,x,y);
+        activity.onBackPressed();
+        event(MotionEvent.ACTION_UP,x,y);
+        check(view.page==GameView.Page.PLAY && old.equals(view.game.save()),"Back failed to cancel");
+        event(MotionEvent.ACTION_DOWN,76,view.tray);
+        event(MotionEvent.ACTION_MOVE,x,y);
+        secondFinger(x,y);
+        event(MotionEvent.ACTION_UP,x,y);
+        check(old.equals(view.game.save()),"multi-touch committed a drag");
+        event(MotionEvent.ACTION_DOWN,76,view.tray);
+        long stale=down-1;
+        MotionEvent e=MotionEvent.obtain(stale,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,
+                view.left+x*view.unit,view.top+y*view.unit,0);
+        view.dispatchTouchEvent(e);
+        e.recycle();
+        check(old.equals(view.game.save()),"stale release took a newer gesture");
+        event(MotionEvent.ACTION_MOVE,x,y);
+        // Android 9's shell swipe can supply a new down time on release.
+        long release=Math.max(down+1,SystemClock.uptimeMillis());
+        e=MotionEvent.obtain(release,release,MotionEvent.ACTION_UP,
+                view.left+x*view.unit,view.top+y*view.unit,0);
+        view.dispatchTouchEvent(e);
+        e.recycle();
+    }
+
     private void play() {
         check(view.page==GameView.Page.PLAY,"launch state");
         Game game=view.game;
@@ -89,14 +143,9 @@ public final class DeviceTest extends Instrumentation {
         drag(0,0,0,MotionEvent.ACTION_CANCEL);
         check(old.equals(game.save()),"cancel changed state");
         event(MotionEvent.ACTION_DOWN,76,view.tray);
-        event(MotionEvent.ACTION_MOVE,202,view.board+160);
-        event(MotionEvent.ACTION_POINTER_DOWN,202,view.board+160);
-        event(MotionEvent.ACTION_UP,202,view.board+160);
-        check(old.equals(game.save()),"multi-touch changed state");
-        event(MotionEvent.ACTION_DOWN,76,view.tray);
         event(MotionEvent.ACTION_UP,399,view.tray-12);
         check(old.equals(game.save()),"drop outside");
-        drag(0,0,0,MotionEvent.ACTION_UP);
+        interruptedStreams();
         check(game.piece(0)==null && game.cells[0]==0 && game.cells[9]==4 && game.score==43
             && game.lines==2 && game.combo==1,"drag placement and cross clear");
         long oldScore=game.score;
@@ -115,6 +164,8 @@ public final class DeviceTest extends Instrumentation {
         click("Pause and settings");
         click("Sound on");
         click("Haptics on");
+        click("Calm effects off");
+        check(view.calm,"calm effects enabled");
         click("How to play");
         check(view.back() && view.page==GameView.Page.PAUSE,"help back");
         click("Restart");
@@ -141,7 +192,22 @@ public final class DeviceTest extends Instrumentation {
             check(view.page==GameView.Page.PAUSE && view.game.save().equals(saved),"restore after recreation");
             long record=view.game.best;
             click("Resume");
-            check(!view.game.paused && !view.game.sound && !view.game.haptics,"settings restored");
+            check(!view.game.paused && !view.game.sound && !view.game.haptics && view.calm,"settings restored");
+            String classic=view.game.save();
+            click("Play Hyper");
+            check(view.game.hyper && view.game.score==0 && view.game.best==0,"separate Hyper record");
+            check(!view.game.sound && !view.game.haptics && view.calm,"shared preferences");
+            drag(0,0,0,MotionEvent.ACTION_UP);
+            check(view.game.best>0 && view.game.best<record,"Hyper placement");
+            String hyper=view.game.save();
+            click("Play Classic");
+            check(view.game.save().equals(classic),"Classic preserved on mode switch");
+            click("Play Hyper");
+            check(view.game.save().equals(hyper),"Hyper preserved on mode switch");
+            click("Pause and settings");
+            click("Calm effects on");
+            click("Play Classic");
+            check(!view.calm && view.game.save().equals(classic),"switch from pause");
             click("Pause and settings");
             click("Restart");
             click("Start a new run");
@@ -165,6 +231,10 @@ public final class DeviceTest extends Instrumentation {
         check(latch.await(30,TimeUnit.SECONDS),"end animation");
         ui(()->{
             check(view.page==GameView.Page.OVER,"missing end screen");
+            click("Play Hyper");
+            check(view.game.hyper,"switch from finished board");
+            click("Play Classic");
+            check(view.page==GameView.Page.OVER,"return to finished board");
             click("Play again");
             check(!view.game.over() && view.game.score==0 && view.page==GameView.Page.PLAY,"play again");
         });

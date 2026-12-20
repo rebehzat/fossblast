@@ -19,11 +19,7 @@ public final class GameActivity extends Activity {
         else window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         prefs = getSharedPreferences("local", MODE_PRIVATE);
-        Game game = Game.restore(prefs.getString("run", null));
-        if (game == null) {
-            game = new Game(newSeed());
-            game.best = Math.max(0, prefs.getLong("record",0));
-        }
+        Game game = load(prefs.getBoolean("activeHyper",false));
         sounds = new Chimes(this);
         view = new GameView(this, game, sounds);
         setContentView(view);
@@ -32,12 +28,34 @@ public final class GameActivity extends Activity {
 
     long newSeed() { return new java.util.Random().nextLong(); }
 
+    Game load(boolean hyper) {
+        String prefix=hyper ? "hyper." : "";
+        Game game=Game.restore(prefs.getString(prefix+"run",null));
+        if (game==null || game.hyper!=hyper) game=new Game(newSeed(),hyper);
+        game.best=Math.max(game.best,prefs.getLong(prefix+"record",0));
+        // On first launch after upgrading, inherit the 1.0 preferences from its save.
+        game.sound=prefs.getBoolean("sound",game.sound);
+        game.haptics=prefs.getBoolean("haptics",game.haptics);
+        return game;
+    }
+
+    boolean calm() { return prefs.getBoolean("calm",false); }
+
     void persist(Game game) {
-        prefs.edit().putString("run", game.save()).putLong("record", game.best).apply();
+        String prefix=game.hyper ? "hyper." : "";
+        prefs.edit().putString(prefix+"run",game.save()).putLong(prefix+"record",game.best)
+            .putBoolean("activeHyper",game.hyper).putBoolean("sound",game.sound)
+            .putBoolean("haptics",game.haptics).putBoolean("calm",view.calm).apply();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        view.foreground=true;
     }
 
     @Override protected void onPause() {
-        view.suspend();
+        // A task switch interrupts input. Only an explicit user pause opens the pause menu.
+        view.backgrounded();
         sounds.hush();
         super.onPause();
     }
