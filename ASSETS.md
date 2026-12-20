@@ -1,0 +1,15 @@
+# FOSSBlast asset provenance
+
+The code, visuals and sound cues were created for FOSSBlast. The project uses common block placement rules and independently written code. It contains no extracted game files, copied game source, screenshots, third-party art packs, stock sounds, downloaded typefaces or third-party game branding.
+
+| Material | Origin and method |
+| --- | --- |
+| Name | FOSSBlast is the project name. The wordmark is drawn by the game. |
+| Mark and launcher | The original three-face crystal, facet paths and glint are drawn in `res/drawable/gem.xml` and `Studio.logo`. The two-tone wordmark is typeset at runtime. |
+| Puzzle pieces | Original coordinate catalogue in `Pieces.java` using ordinary geometric polyominoes. The 36 silhouettes and their English labels are data in the source. |
+| Visuals | `Studio.java` generates the palette, reflections, beveled tiles, wells, star field, translucent folds, crown and controls with Android Canvas primitives. `GameView.java` computes the highlights, score feedback, particles, rotations and timing. |
+| Sound | `scripts/tones.py` renders four original short cues from sine partials with attack and decay envelopes, 32 kHz mono PCM. No recordings, external samples, downloaded music or sound libraries are used. |
+| Type and touch feedback | Android supplies system sans-serif fonts and standard haptic feedback at runtime. No font or device-specific vibration asset is redistributed. |
+| Tools | AI-assisted development with Astra for design, implementation and review, and DeepSeek V4.1 Flash for the initial shape catalogue, shuffle and related tests. Android platform APIs, the Android SDK, JDK and Python are build or system tools under their respective licenses. They are not vendored into the source archive. |
+
+The MIT license in this directory covers the project source, original graphics, authored text and synthesized effects. No affiliation with another game or publisher is implied. The name has not undergone trademark clearance.

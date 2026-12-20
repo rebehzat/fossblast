@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.rebehzat.fossblast.check">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <application android:label="FOSSBlast instrumented checks" />
+    <instrumentation android:name="io.github.rebehzat.fossblast.DeviceTest"
+        android:targetPackage="io.github.rebehzat.fossblast" />
+</manifest>
