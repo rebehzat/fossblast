@@ -16,7 +16,7 @@ import java.io.IOException;
 /** Trigger through Activity input. Sample the Android renderer at fixed times
  * so even a software emulator can inspect the complete animation. */
 final class SweepTest {
-    private static final int TOP=338, MIDDLE=675, BOTTOM=1012;
+    private static final int TOP=150, MIDDLE=300, BOTTOM=450, END=600;
     private final Rect content=new Rect();
     private static final int[] FLAG={0xffe3393e,0xffe97820,0xffdaba1a,0xff13a85d,0xff2e71e5,0xff9644d9};
     private final HomeTest test;
@@ -27,7 +27,7 @@ final class SweepTest {
         this.test=test;
         Context target=test.getTargetContext();
         prefs=target.getSharedPreferences("local",Context.MODE_PRIVATE);
-        folder=new File(target.getExternalFilesDir(null),"sweep-1.6");
+        folder=new File(target.getExternalFilesDir(null),"sweep-1.7");
         test.check(folder.isDirectory() || folder.mkdirs(),"frame directory");
     }
 
@@ -55,6 +55,12 @@ final class SweepTest {
             test.touch(MotionEvent.ACTION_UP,178,v.board+154);
             test.check(v.game.lines==2 && v.game.score==41,"cross clear");
             test.check((v.sweep.elapsed(v.movedAt)>=0)==expected,"trigger");
+            if (expected) {
+                long end=v.movedAt+END;
+                test.check(!v.sweep.trigger(end-1,true,2,1,true),"overlapping clear");
+                test.check(v.sweep.elapsed(end-1)==END-1,"sweep restarted or ended early");
+                test.check(v.sweep.elapsed(end)<0,"sweep continued or queued");
+            }
         });
     }
 
@@ -126,8 +132,6 @@ final class SweepTest {
     }
 
     private void placeDuringSweep() {
-        long wait=test.view.movedAt+PrideSweep.COOLDOWN+MIDDLE-SystemClock.uptimeMillis();
-        if (wait>0) SystemClock.sleep(wait);
         test.ui(()->{
             GameView v=test.view;
             Game expected=Game.restore(v.game.save());
@@ -163,7 +167,6 @@ final class SweepTest {
             clear(true,false,false);
             suppressed("reduced");
         } else {
-            // Exercise the exclusions before a sweep can start a cooldown.
             clear(false,false,false);
             suppressed("classic");
             clear(true,true,false);
@@ -171,7 +174,7 @@ final class SweepTest {
             test.ui(()->test.view.getChildAt(0).performClick());
             test.check(prefs.edit().putString("hyper.run",fixture(true)).commit(),"reset fixture");
             clear(true,false,true);
-            frame("enter",145);
+            frame("enter",75);
             // Include the child view's pressed highlight in the compositing test.
             test.ui(()->test.view.getChildAt(2).setPressed(true));
             Bitmap top=frame("top",TOP);
@@ -181,13 +184,18 @@ final class SweepTest {
             colors(middle,.35f);
             Bitmap bottom=frame("bottom",BOTTOM);
             colors(bottom,.70f);
-            frame("exit",1205);
-            Bitmap end=frame("end",PrideSweep.DURATION);
-            test.ui(test.view.sweep::cancel);
+            frame("exit",525);
+            Bitmap end=frame("end",END);
+            test.ui(()->{
+                GameView v=test.view;
+                test.check(v.sweep.trigger(v.movedAt+END,true,1,3,true),"next clear at 600 ms");
+                test.check(v.sweep.elapsed(v.movedAt+END)==0,"late start");
+                v.sweep.cancel();
+            });
             outside(top,frame(null,TOP));
             outside(bottom,frame(null,BOTTOM));
             compare(middle,frame("reference",MIDDLE));
-            test.check(end.sameAs(frame(null,PrideSweep.DURATION)),"sweep did not exit");
+            test.check(end.sameAs(frame(null,END)),"sweep did not exit");
             placeDuringSweep();
         }
         test.ui(test.activity::finish);

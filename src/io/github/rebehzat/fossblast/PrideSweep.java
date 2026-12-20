@@ -2,10 +2,10 @@ package io.github.rebehzat.fossblast;
 
 /** One transient accent, timed independently of the most recent placement. */
 final class PrideSweep {
-    static final int DURATION=1350, COOLDOWN=5200;
+    static final int DURATION=600;
     // Six equal stripes and one feather at each end, in fractions of the usable height.
     static final float STRIPE=.05f, HEIGHT=8*STRIPE;
-    private long started=-DURATION, nextAllowed;
+    private long started=-DURATION;
 
     boolean trigger(long now,boolean hyper,int lines,int combo,boolean motion) {
         if (!hyper || !motion) {
@@ -13,13 +13,13 @@ final class PrideSweep {
             return false;
         }
         // A grace move may keep a big combo alive, but it isn't a clear.
-        if (lines<1 || (lines<2 && combo<3) || now<nextAllowed) return false;
+        if (lines<1 || (lines<2 && combo<3)) return false;
+        // A clear during the pass neither restarts it nor schedules a replay.
+        if (elapsed(now)>=0) return false;
         started=now;
-        nextAllowed=now+COOLDOWN;
         return true;
     }
 
-    // Leaving play ends the sweep without shortening its cooldown.
     void cancel() { started=-DURATION; }
 
     int elapsed(long now) {

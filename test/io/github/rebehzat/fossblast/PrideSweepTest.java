@@ -7,7 +7,7 @@ public final class PrideSweepTest {
 
     private static void trajectory() {
         float stripe=PrideSweep.STRIPE, height=PrideSweep.HEIGHT;
-        check(PrideSweep.DURATION>=1250 && PrideSweep.DURATION<=1400);
+        check(PrideSweep.DURATION==600);
         check(stripe>0 && height==8*stripe && height<=.4f);
         float speed=(1+height)/PrideSweep.DURATION;
         check(PrideSweep.top(0)+height<=0 && PrideSweep.top(PrideSweep.DURATION)>=1);
@@ -42,18 +42,23 @@ public final class PrideSweepTest {
         check(!sweep.trigger(0,true,0,4,true));
         check(!sweep.trigger(0,true,1,2,true));
         check(sweep.trigger(0,true,1,3,true));
-        check(PrideSweep.COOLDOWN>=5200);
-        for (int i=0;i<PrideSweep.COOLDOWN;i++) {
+        // Repeated qualifying clears must not change the original timeline.
+        for (int i=0;i<600;i++) {
             check(!sweep.trigger(i,true,2,4,true));
-            check(sweep.elapsed(i)==(i<PrideSweep.DURATION ? i : -1));
+            check(sweep.elapsed(i)==i);
         }
-        int next=PrideSweep.COOLDOWN;
-        check(sweep.trigger(next,true,2,1,true));
+        check(sweep.elapsed(600)<0);
+        check(sweep.trigger(600,true,2,1,true));
+        check(!sweep.trigger(1199,true,1,3,true));
+        check(sweep.elapsed(1199)==599);
+        // No automatic replay, even after a qualifying clear on the last tick.
+        check(sweep.elapsed(1200)<0 && sweep.elapsed(1300)<0);
+        check(!sweep.trigger(1300,true,1,2,true));
+        check(sweep.trigger(1301,true,1,5,true));
         sweep.cancel();
-        check(sweep.elapsed(next+10)<0 && !sweep.trigger(next+11,true,2,1,true));
-        check(sweep.trigger(next*2,true,1,5,true));
-        check(!sweep.trigger(next*2+1,true,2,3,false));
-        check(sweep.elapsed(next*2+2)<0);
+        check(sweep.elapsed(1302)<0 && sweep.trigger(1302,true,2,1,true));
+        check(!sweep.trigger(1303,true,2,3,false));
+        check(sweep.elapsed(1304)<0);
         System.out.println("PrideSweepTest passed");
     }
 }
