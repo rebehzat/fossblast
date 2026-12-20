@@ -5,8 +5,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.MotionEvent;
+import android.view.WindowInsets;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -14,7 +16,8 @@ import java.io.IOException;
 /** Trigger through Activity input. Sample the Android renderer at fixed times
  * so even a software emulator can inspect the complete animation. */
 final class SweepTest {
-    private static final int MIDDLE=PrideSweep.DURATION/2;
+    private static final int TOP=338, MIDDLE=675, BOTTOM=1012;
+    private final Rect content=new Rect();
     private static final int[] FLAG={0xffe3393e,0xffe97820,0xffdaba1a,0xff13a85d,0xff2e71e5,0xff9644d9};
     private final HomeTest test;
     private final SharedPreferences prefs;
@@ -24,7 +27,7 @@ final class SweepTest {
         this.test=test;
         Context target=test.getTargetContext();
         prefs=target.getSharedPreferences("local",Context.MODE_PRIVATE);
-        folder=new File(target.getExternalFilesDir(null),"sweep-1.5");
+        folder=new File(target.getExternalFilesDir(null),"sweep-1.6");
         test.check(folder.isDirectory() || folder.mkdirs(),"frame directory");
     }
 
@@ -77,59 +80,68 @@ final class SweepTest {
         test.check(actual.sameAs(frame(null,MIDDLE)),name+" changed the frame");
     }
 
-    // Check interior colors against the actual opaque RGB values. The test
-    // positions are independent of the production motion and shader math.
+    // Use the window's actual bar margins, independently of the sweep.
+    private void measureContent() {
+        test.ui(()->{
+            GameView v=test.view;
+            WindowInsets in=v.getRootWindowInsets();
+            content.set(Math.max(in.getStableInsetLeft(),in.getSystemWindowInsetLeft())/2,
+                    Math.max(in.getStableInsetTop(),in.getSystemWindowInsetTop())/2,
+                    (v.getWidth()-Math.max(in.getStableInsetRight(),in.getSystemWindowInsetRight()))/2,
+                    (v.getHeight()-Math.max(in.getStableInsetBottom(),in.getSystemWindowInsetBottom()))/2);
+            test.check(!content.isEmpty(),"missing app content");
+        });
+    }
+
+    // Every sampled point across each interior must be the solid stripe
+    // color, including where the header, score, tiles and tray are drawn.
     private void colors(Bitmap image,float top) {
-        int w=image.getWidth(),h=image.getHeight();
         for (int band=0;band<6;band++) {
-            int matches=0,total=0;
-            int y0=Math.round((top+(band+.25f)*.05f)*h);
-            int y1=Math.round((top+(band+.75f)*.05f)*h);
-            for (int y=y0;y<y1;y++) for (int x=0;x<w;x+=3) {
-                if (image.getPixel(x,y)==FLAG[band]) matches++;
-                total++;
+            int y0=content.top+Math.round((top+(band+.35f)*.05f)*content.height());
+            int y1=content.top+Math.round((top+(band+.65f)*.05f)*content.height());
+            for (int y=y0;y<y1;y++) for (int x=content.left+1;x<content.right-1;x+=3) {
+                if (image.getPixel(x,y)!=FLAG[band])
+                    throw new AssertionError("foreground stripe "+band+" at "+top+" near "+x+","+y);
             }
-            // Controls and pieces can obscure parts of the flag. Require a
-            // broad opaque swath in the middle, even across the grid itself.
-            test.check(matches>total*(top==.35f ? .30f : .04f),"opaque stripe "+band+" at "+top);
+        }
+    }
+
+    private void outside(Bitmap actual,Bitmap reference) {
+        for (int y=0;y<actual.getHeight();y+=2) for (int x=0;x<actual.getWidth();x+=2) {
+            if (x<content.left-1 || x>content.right || y<content.top-1 || y>content.bottom)
+                test.check(actual.getPixel(x,y)==reference.getPixel(x,y),"paint in system inset");
         }
     }
 
     private void compare(Bitmap actual,Bitmap reference) {
-        int h=actual.getHeight();
-        int edges=0;
-        for (int y=0;y<h;y++) {
-            float row=(y+.5f)/h;
-            int a=actual.getPixel(1,y), b=reference.getPixel(1,y);
+        int x=content.centerX(), leading=0, trailing=0;
+        for (int y=content.top;y<content.bottom;y++) {
+            float row=(y+.5f-content.top)/content.height();
+            int a=actual.getPixel(x,y), b=reference.getPixel(x,y);
             if (row<.295f || row>.705f) test.check(a==b,"tint outside moving band");
-            if ((row>.31f && row<.34f) || (row>.66f && row<.69f)) {
-                if (a!=b && a!=FLAG[0] && a!=FLAG[5]) edges++;
-            }
+            if (row>.31f && row<.34f && a!=b && a!=FLAG[0]) trailing++;
+            if (row>.66f && row<.69f && a!=b && a!=FLAG[5]) leading++;
         }
-        test.check(edges>h*.04f,"missing soft edges");
-        // A placed tile and a grid gutter must stay in front of the stripes.
-        GameView v=test.view;
-        for (int x:new int[]{68,90,288}) {
-            int px=Math.round((v.left+x*v.unit)/2);
-            int py=Math.round((v.top+(v.board+(x==288 ? 242 : 110))*v.unit)/2);
-            test.check(actual.getPixel(px,py)==reference.getPixel(px,py),"tile or grid covered");
-        }
+        test.check(Math.min(leading,trailing)>content.height()*.02f,"missing soft edge");
     }
 
     private void placeDuringSweep() {
-        long wait=test.view.movedAt+PrideSweep.COOLDOWN-SystemClock.uptimeMillis();
+        long wait=test.view.movedAt+PrideSweep.COOLDOWN+MIDDLE-SystemClock.uptimeMillis();
         if (wait>0) SystemClock.sleep(wait);
         test.ui(()->{
             GameView v=test.view;
             Game expected=Game.restore(v.game.save());
-            int cell=0;
+            int cell=24;
             while (cell<64 && !expected.fits(1,cell%8,cell/8)) cell++;
             test.check(cell<64 && expected.place(1,cell%8,cell/8)!=null,"second move fixture");
             float x=46+44*(cell%8), y=v.board+22+44*(cell/8);
-            long next=SystemClock.uptimeMillis();
-            test.check(v.sweep.trigger(next,true,1,3,true),"combo");
             test.touch(MotionEvent.ACTION_DOWN,200,v.tray);
             test.touch(MotionEvent.ACTION_UP,200,v.tray);
+            // Put the opaque body over the selected target before routing the tap.
+            long next=SystemClock.uptimeMillis()-MIDDLE;
+            test.check(v.sweep.trigger(next,true,1,3,true),"combo");
+            float row=((v.top+y*v.unit)/2-content.top)/content.height();
+            test.check(row>.35f && row<.65f,"target outside flag");
             test.touch(MotionEvent.ACTION_DOWN,x,y);
             test.touch(MotionEvent.ACTION_UP,x,y);
             test.check(v.game.save().equals(expected.save()),"sweep blocked placement");
@@ -145,6 +157,7 @@ final class SweepTest {
                 .putBoolean("music",false).putBoolean("sound",false).putBoolean("haptics",false)
                 .putString("run",fixture(false)).putString("hyper.run",fixture(true)).commit(),"seed");
         test.launch();
+        measureContent();
         test.check(ValueAnimator.areAnimatorsEnabled()!=reduced,"Android animation setting");
         if (reduced) {
             clear(true,false,false);
@@ -158,14 +171,21 @@ final class SweepTest {
             test.ui(()->test.view.getChildAt(0).performClick());
             test.check(prefs.edit().putString("hyper.run",fixture(true)).commit(),"reset fixture");
             clear(true,false,true);
-            frame("enter",225);
-            colors(frame("top",525),0);
+            frame("enter",145);
+            // Include the child view's pressed highlight in the compositing test.
+            test.ui(()->test.view.getChildAt(2).setPressed(true));
+            Bitmap top=frame("top",TOP);
+            test.ui(()->test.view.getChildAt(2).setPressed(false));
+            colors(top,0);
             Bitmap middle=frame("middle",MIDDLE);
             colors(middle,.35f);
-            colors(frame("bottom",1575),.70f);
-            frame("exit",1875);
+            Bitmap bottom=frame("bottom",BOTTOM);
+            colors(bottom,.70f);
+            frame("exit",1205);
             Bitmap end=frame("end",PrideSweep.DURATION);
             test.ui(test.view.sweep::cancel);
+            outside(top,frame(null,TOP));
+            outside(bottom,frame(null,BOTTOM));
             compare(middle,frame("reference",MIDDLE));
             test.check(end.sameAs(frame(null,PrideSweep.DURATION)),"sweep did not exit");
             placeDuringSweep();

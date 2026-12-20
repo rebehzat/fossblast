@@ -2,8 +2,8 @@ package io.github.rebehzat.fossblast;
 
 /** One transient accent, timed independently of the most recent placement. */
 final class PrideSweep {
-    static final int DURATION=2100, COOLDOWN=5200;
-    // Six equal stripes and one feather at each end, in fractions of the window.
+    static final int DURATION=1350, COOLDOWN=5200;
+    // Six equal stripes and one feather at each end, in fractions of the usable height.
     static final float STRIPE=.05f, HEIGHT=8*STRIPE;
     private long started=-DURATION, nextAllowed;
 

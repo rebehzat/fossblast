@@ -21,8 +21,6 @@ final class Studio {
     private static final int RED=0xffe3393e, ORANGE=0xffe97820, YELLOW=0xffdaba1a,
             GREEN=0xff13a85d, BLUE=0xff2e71e5, VIOLET=0xff9644d9;
     private final Paint flag=new Paint();
-    private final Path protectedAreas=new Path();
-    private float flagTop,flagBottom;
 
     Studio() {
         flag.setShader(new LinearGradient(0,0,0,8,new int[]{
@@ -31,42 +29,21 @@ final class Studio {
             VIOLET,alpha(VIOLET,.84f),alpha(VIOLET,.5f),alpha(VIOLET,.16f),alpha(VIOLET,0)
         },new float[]{
             0,.25f/8,.5f/8,.75f/8,1f/8,
-            1.9f/8,2.1f/8,2.9f/8,3.1f/8,3.9f/8,4.1f/8,4.9f/8,5.1f/8,5.9f/8,6.1f/8,
+            1.8f/8,2.2f/8,2.8f/8,3.2f/8,3.8f/8,4.2f/8,4.8f/8,5.2f/8,5.8f/8,6.2f/8,
             7f/8,7.25f/8,7.5f/8,7.75f/8,1
         },Shader.TileMode.CLAMP));
     }
 
-    // Built once per layout. Leave the cached controls and grid gutters visible.
-    private void protect(float left,float top,float unit,float header,float scores,float board) {
-        Path mask=protectedAreas;
-        mask.rewind();
-        mask.setFillType(Path.FillType.EVEN_ODD);
-        mask.addRoundRect(12,header-26,187,header+26,18,18,Path.Direction.CW);
-        mask.addRoundRect(192,header-17,272,header+18,17,17,Path.Direction.CW);
-        mask.addCircle(302,header,22,Path.Direction.CW);
-        mask.addCircle(357,header,22,Path.Direction.CW);
-        mask.addCircle(46,scores-14,15,Path.Direction.CW);
-        mask.addRoundRect(14,board-10,386,board+362,21,21,Path.Direction.CW);
-        for (int i=0;i<64;i++) {
-            float x=24+(i%8)*44, y=board+(i/8)*44;
-            mask.addRoundRect(x+1.15f,y+1.15f,x+42.85f,y+42.85f,7,7,Path.Direction.CW);
-        }
-        Matrix m=new Matrix();
-        m.setScale(unit,unit);
-        m.postTranslate(left,top);
-        mask.transform(m);
-    }
-
-    void wash(int w,int h,float top,float unit,int age) {
-        float y=h*PrideSweep.top(age);
-        flagTop=(y-top)/unit;
-        flagBottom=flagTop+h*PrideSweep.HEIGHT/unit;
-        c.save();
-        c.clipOutPath(protectedAreas);
-        c.translate(0,y);
-        c.scale(1,h*PrideSweep.STRIPE);
-        c.drawRect(0,0,w,8,flag);
-        c.restore();
+    void wash(Canvas canvas,int width,int height,Rect insets,int age) {
+        int right=width-insets.right, bottom=height-insets.bottom;
+        int h=bottom-insets.top;
+        if (right<=insets.left || h<=0) return;
+        canvas.save();
+        canvas.clipRect(insets.left,insets.top,right,bottom);
+        canvas.translate(0,insets.top+h*PrideSweep.top(age));
+        canvas.scale(1,h*PrideSweep.STRIPE);
+        canvas.drawRect(insets.left,0,right,8,flag);
+        canvas.restore();
     }
 
     // Position in a continuous rainbow. Moving the shader leaves the wells and tiles still.
@@ -230,11 +207,7 @@ final class Studio {
     private final Paint blit = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private Canvas c;
 
-    void on(Canvas canvas) {
-        c=canvas;
-        flagTop=Float.MAX_VALUE;
-        flagBottom=-Float.MAX_VALUE;
-    }
+    void on(Canvas canvas) { c=canvas; }
 
     private Paint fill(int color) {
         p.setShader(null);
@@ -301,16 +274,7 @@ final class Studio {
         p.setTextSize(size);
         float measured = p.measureText(s);
         if (measured > max) p.setTextSize(size * max / measured);
-        float baseline=centerY-(p.ascent()+p.descent())*.5f;
-        // A dark edge keeps live text legible as the brighter stripes pass.
-        float overlap=Math.min(centerY-flagTop,flagBottom-centerY)+size*.5f;
-        if (overlap>0) {
-            fill(alpha(0xff10132f,overlap/size)).setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Math.max(3,size*.15f));
-            c.drawText(s,x,baseline,p);
-            fill(color);
-        }
-        c.drawText(s,x,baseline,p);
+        c.drawText(s,x,centerY-(p.ascent()+p.descent())*.5f,p);
     }
 
     void caps(String s, float x, float y, int color) {
@@ -408,7 +372,6 @@ final class Studio {
         poly(0x166564fa,r,bottom-211,312,bottom-38,143,bottom);
         poly(0x1956ffe6,r,bottom-61,312,bottom-38,241,bottom);
         if (hyper) {
-            protect(left,top,unit,header,scores,board);
             halo(50,board-53,300,0x6da633b3);
             halo(357,tray-48,260,0x6035cadf);
             halo(175,bottom+32,230,0x73c740af);

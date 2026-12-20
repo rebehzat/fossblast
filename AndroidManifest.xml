@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.rebehzat.fossblast" android:versionCode="6" android:versionName="1.5">
+    package="io.github.rebehzat.fossblast" android:versionCode="7" android:versionName="1.6">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <application android:label="FOSSBlast" android:theme="@style/GameTheme"
         android:icon="@mipmap/launcher" android:allowBackup="false"

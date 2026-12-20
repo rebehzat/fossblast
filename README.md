@@ -2,7 +2,7 @@
 
 An offline Android puzzle with two endless modes. Fit three pieces at a time onto an 8 × 8 board. There is no clock, level cap or move limit.
 
-**New in 1.5** — A six-stripe Pride flag now travels from above the screen to below it. In Hyper, clear two or more lines in one move, or clear a line at combo ×3 or higher, to see it. A grace move without a clear won’t trigger it.
+**New in 1.6** — The six-stripe Pride flag now passes in front of the entire game in 1.35 seconds. In Hyper, clear two or more lines in one move, or clear a line at combo ×3 or higher, to see it. A grace move without a clear won’t trigger it.
 
 Hyper also has a four-bar beat, moving rainbow accents, touch feedback and a single soft bloom along each cleared line. Play at your own pace. The beat has no effect on scoring, piece selection, placement timing or combos.
 
@@ -41,13 +41,13 @@ The question mark opens the rules. Pause lets you resume, restart the current bo
 - **Haptics** uses Android's system preference. Hyper gives feedback on pickup, the first valid snap, placement, a rejected drop and a line clear. A fast pickup can skip the snap tick. Moving around the board never repeats it.
 - **Calm effects** keeps the static colors, legal move hints and score feedback. It stops the Pride sweep, moving rim, light ribbons, beat animation, trails and bursts. Disabling Android animators also suppresses motion.
 
-The full-width flag makes one downward pass in 2.1 seconds. From top to bottom the stripes are red, orange, yellow, green, blue and violet. The solid colors span 30% of the screen height, with a soft edge extending another 5% on each side. The flag moves behind the pieces, grid lines, controls and text. You can keep placing pieces as it passes. There is a minimum of 5.2 seconds between starts. Clears during that interval still score normally and never queue another sweep. Pausing, switching modes or losing focus cancels it. Classic has no sweep.
+The flag makes one downward pass across the app, clear of Android’s system bars and display cutouts. From top to bottom the stripes are red, orange, yellow, green, blue and violet. The solid colors span 30% of the available height, with a soft edge extending another 5% on each side. The flag briefly covers pieces, grid lines, controls and text. Taps and drags work as usual under it. The game paints the stripes on its own canvas and requests no overlay permission. There is a minimum of 5.2 seconds between starts. Clears during that interval still score normally and never queue another sweep. Pausing, switching modes or losing focus cancels it. Classic has no sweep.
 
 Hyper requests audio focus while playing music. The loop pauses on a focus interruption, when another app comes forward or when a menu opens. A temporary interruption can resume on focus gain. After a permanent loss, resume play from Pause to request focus again. The loop is generated locally at 120 BPM. A quiet backing track leaves room for the four-chord combo progression.
 
 The game saves after each move and settings change, including the partially used hand and future draw position. Restart keeps your best and preferences. Android app data removal or uninstalling erases both saves.
 
-**Upgrading an existing install** requires the original application ID and signing key. Version 1.5 keeps both save formats from 1.2 through 1.4 and retains the mixer settings. The sweep and cooldown are temporary and do not enter the save. Classic also reads 1.0 and 1.1 saves unchanged. For a Hyper game from 1.1, the app reconstructs all three slots from the saved seed, old draw index and original small-piece shuffle. It retains used slots, colors, board, score, best and any active combo. Earlier square bonuses stay in the score. The counter now shows lines only. The new save stores all three shape IDs, so switching, pausing and relaunching cannot reroll the current tray. Only the next refill uses the new dealer. The public build uses the application ID below. A separately packaged installation with a different ID keeps separate app data.
+**Upgrading an existing install** requires the original application ID and signing key. Version 1.6 keeps both save formats from 1.2 through 1.5 and retains the mixer settings. The sweep and cooldown are temporary and do not enter the save. Classic also reads 1.0 and 1.1 saves unchanged. For a Hyper game from 1.1, the app reconstructs all three slots from the saved seed, old draw index and original small-piece shuffle. It retains used slots, colors, board, score, best and any active combo. Earlier square bonuses stay in the score. The counter now shows lines only. The new save stores all three shape IDs, so switching, pausing and relaunching cannot reroll the current tray. Only the next refill uses the new dealer. The public build uses the application ID below. A separately packaged installation with a different ID keeps separate app data.
 
 Controls have English accessibility labels. Select a tray piece to expose legal positions as individual buttons with row, column and line counts. With no selection, the board describes the occupied columns by row. Tile colors are decorative. Motion effects honor Android's disabled animator setting. Haptics use the system feedback preference.
 
@@ -68,7 +68,7 @@ All state lives in private Android SharedPreferences. The manifest requests **ze
 
 ## Android compatibility
 
-FOSSBlast 1.5 is distributed here as source code under the MIT license. The app ID is `io.github.rebehzat.fossblast`. It targets Android 15 (API 35) and requires Android 8.0 (API 26) or newer. The build produces a standalone APK with no native libraries or secondary downloads. It runs on ARM64 devices and x86_64 emulators.
+FOSSBlast 1.6 is distributed here as source code under the MIT license. The app ID is `io.github.rebehzat.fossblast`. It targets Android 15 (API 35) and requires Android 8.0 (API 26) or newer. The build produces a standalone APK with no native libraries or secondary downloads. It runs on ARM64 devices and x86_64 emulators.
 
 ## Build from source
 
@@ -109,7 +109,7 @@ ANDROID_SERIAL=emulator-5554 ./scripts/device-test.sh
 
 Replace the example serial with your emulator’s. Keep it unlocked. The suite sends touch events through the game view and checks cancellation, multiple fingers, focus loss, Back, clears, refills, mode switching, settings, restart and game over. It opens Android Home while a drag is active in each mode, brings the game back and checks that the first new drag places exactly once. It checks the advancing audio playback head, master mute, independent Music and SFX controls, simulated audio focus loss and gain, pause, Home and release on destruction. It also checks the single-rise, single-decay bloom and Calm setting. It then force-stops the app and compares both saves and preferences in a fresh process. Emulator checks cannot measure speaker quality or physical haptics.
 
-The last two passes temporarily set the emulator’s animator duration scale to 1 and 0, then restore its previous value. They use the same two-line clear in Classic, Hyper, Calm and system reduced motion. The tests render the game view on Android at fixed timestamps. They check all six opaque colors at the top, middle and bottom, both soft edges, visible pieces and grid lines, a placement during the pass and cancellation on pause. The Home test also checks that leaving the app cancels a moving flag. Look in `build/sweep/` for the PNG frames. They show the renderer at selected instants and do not measure display refresh or real-time performance.
+The last two passes temporarily set the emulator’s animator duration scale to 1 and 0, then restore its previous value. They use the same two-line clear in Classic, Hyper, Calm and system reduced motion. The tests render the game view on Android at fixed timestamps. They check all six opaque colors over the header, pressed controls, score, board and tray. They also check both soft edges, unchanged system bar areas, a tap on a covered square and cancellation on pause. The Home test also checks that leaving the app cancels a moving flag. Look in `build/sweep/` for the PNG frames. They show the renderer at selected instants and do not measure display refresh or real-time performance.
 
 To inspect the package offline, run the following in the project directory.
 

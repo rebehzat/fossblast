@@ -22,6 +22,9 @@ final class GameView extends FrameLayout {
     private Page beforeHelp;
     private Bitmap background;
     private final Rect bars = new Rect();
+    private final Rect sweepInsets = new Rect();
+    private boolean haveInsets;
+    private long frameTime;
     float unit, left, top, header, scores, board, tray, hint, middle;
     private final int slop;
     private int pointer = -1, held = -1, choice = -1;
@@ -115,6 +118,20 @@ final class GameView extends FrameLayout {
             b.left=Math.max(b.left,dc.getSafeInsetLeft());
             b.right=Math.max(b.right,dc.getSafeInsetRight());
         }
+        // Reserve even transient bars for the sweep without shifting the
+        // existing board layout or changing touch coordinates.
+        if (Build.VERSION.SDK_INT>=30) {
+            Insets safe=insets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            sweepInsets.set(Math.max(b.left,safe.left),Math.max(b.top,safe.top),
+                    Math.max(b.right,safe.right),Math.max(b.bottom,safe.bottom));
+        } else {
+            sweepInsets.set(Math.max(b.left,insets.getStableInsetLeft()),
+                    Math.max(b.top,insets.getStableInsetTop()),
+                    Math.max(b.right,insets.getStableInsetRight()),
+                    Math.max(b.bottom,insets.getStableInsetBottom()));
+        }
+        haveInsets=true;
         if (!b.equals(bars)) { bars.set(b); layoutScene(); }
         return insets;
     }
@@ -534,19 +551,28 @@ final class GameView extends FrameLayout {
         return foreground && page==Page.PLAY && hasWindowFocus() && isShown();
     }
 
-    @Override protected void onDraw(Canvas c) {
+    @Override public void draw(Canvas c) {
         drawScene(c,SystemClock.uptimeMillis());
     }
 
     void drawScene(Canvas c,long now) {
+        frameTime=now;
+        super.draw(c);
+        // Composite last, after the board, drag preview and all child controls.
+        // This is paint on the app canvas, with no view or input listener.
+        int age=sweep.elapsed(now);
+        if (age>=0 && haveInsets) art.wash(c,getWidth(),getHeight(),sweepInsets,age);
+    }
+
+    @Override protected void onDraw(Canvas c) {
         if (background==null) return;
+        long now=frameTime;
         boolean motion=effects();
         boolean animate=game.hyper && motion && inPlay();
         if (!animate) sweep.cancel();
         int sweepAge=sweep.elapsed(now);
         c.drawBitmap(background,0,0,null);
         art.on(c);
-        if (sweepAge>=0) art.wash(getWidth(),getHeight(),top,unit,sweepAge);
         c.save();
         c.translate(left,top);
         c.scale(unit,unit);

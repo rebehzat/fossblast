@@ -35,4 +35,4 @@ for phase in sweep reduced; do
     grep -q "FOSSBlast SWEEP PASS $phase" "build/$phase-result.txt"
 done
 mkdir -p build/sweep
-adb pull /sdcard/Android/data/io.github.rebehzat.fossblast/files/sweep-1.5/. build/sweep/
+adb pull /sdcard/Android/data/io.github.rebehzat.fossblast/files/sweep-1.6/. build/sweep/
