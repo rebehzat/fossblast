@@ -11,6 +11,97 @@ final class Studio {
     private static final int[] SPECTRUM = {0xffff719d,0xffffa361,0xffffdd64,0xff85ed86,
                                             0xff52f8ec,0xff63baff,0xffbf89ff,0xffff719d};
     static int spectrum(int i) { return SPECTRUM[i%7]; }
+    private final Shader rim=new SweepGradient(0,0,SPECTRUM,null);
+    private final Matrix spin=new Matrix();
+    private float phase;
+
+    // Position in a continuous rainbow. Moving the shader leaves the wells and tiles still.
+    private int hue(float offset) {
+        float h=7*((phase+offset)%1f);
+        int i=(int)h;
+        return mix(SPECTRUM[i],SPECTRUM[i+1],h-i);
+    }
+
+    private Paint rainbow(float width,float opacity) {
+        fill(alpha(WHITE,opacity)).setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(width);
+        p.setShader(rim);
+        return p;
+    }
+
+    void aurora(float board,float tray,float cycle) {
+        phase=cycle;
+        spin.setRotate(360*phase);
+        rim.setLocalMatrix(spin);
+        c.save();
+        c.translate(200,board+176);
+        c.drawRoundRect(-187,-187,187,187,22,22,rainbow(10,.10f));
+        c.drawRoundRect(-187,-187,187,187,22,22,rainbow(3,1));
+        c.restore();
+
+        // A travelling, braided ribbon fits the gap on both compact and tall screens.
+        float gap=tray-64-(board+364),mid=board+364+gap*.5f;
+        float reach=Math.min(15,Math.max(1,gap*.31f));
+        for (int j=0;j<7;j++) {
+            double turn=2*Math.PI*(phase*2+j*.061);
+            float a=reach*(float)Math.sin(turn), b=reach*(float)Math.cos(turn);
+            path.rewind();
+            path.moveTo(20,mid+a);
+            path.cubicTo(108,mid-b*2,139,mid+b,200,mid);
+            path.cubicTo(261,mid-b,292,mid+b*2,380,mid-a);
+            int tint=hue(j/7f);
+            fill(alpha(tint,.52f)).setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.min(2.4f,reach*.24f+.45f));
+            c.drawPath(path,p);
+            dot(20,mid+a,1.5f,tint);
+            dot(380,mid-a,1.5f,tint);
+        }
+        star(200,mid,Math.min(7,gap*.32f),WHITE);
+        for (int i=0;i<3;i++) {
+            float x=76+124*i;
+            for (int j=0;j<7;j++) line(x-27+j*8,tray+57,x-22+j*8,tray+57,2,hue((j+i)/7f));
+        }
+    }
+
+    void wake(float x,float y,float endX,float endY) {
+        float curve=(float)Math.sin(phase*Math.PI*8)*10;
+        for (int i=0;i<7;i++) {
+            float spread=(i-3)*3;
+            path.rewind();
+            path.moveTo(x+spread,y);
+            path.cubicTo(x+spread+curve,y+16,endX+spread-curve,endY-10,endX+spread*.42f,endY);
+            fill(alpha(hue(i/7f),.76f)).setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2.3f);
+            c.drawPath(path,p);
+        }
+        star(endX,endY,5,WHITE);
+    }
+
+    void ripple(float x,float y,float t) {
+        c.save();
+        c.translate(x,y);
+        float radius=13+100*t*(2-t);
+        c.drawCircle(0,0,radius,rainbow(4-3*t,.93f*(1-t*t)));
+        c.drawCircle(0,0,radius*.73f,rainbow(1.7f,.76f*(1-t)));
+        c.restore();
+    }
+
+    void comet(float x,float y,boolean vertical,float t) {
+        c.save();
+        c.translate(x,y);
+        if (vertical) c.rotate(90);
+        for (int side=-1;side<=1;side+=2) {
+            float head=side*169*t*(2-t);
+            for (int j=0;j<7;j++) {
+                float tail=side*Math.max(0,Math.abs(head)-96*t);
+                float y0=(j-3)*3.2f;
+                line(tail,y0,head,y0*.3f,2.7f,alpha(hue(j/7f),.89f*(1-t*t)));
+            }
+            star(head,0,10*(1-t),alpha(WHITE,1-t));
+        }
+        c.restore();
+    }
+
     private final Shader switchRim=new LinearGradient(193,0,271,0,SPECTRUM,null,Shader.TileMode.CLAMP);
 
     static final String[] NAMES = {"", "Teal", "Tangerine", "Lilac", "Rose", "Azure", "Gold", "Lime"};
@@ -169,7 +260,7 @@ final class Studio {
         c.drawCircle(x,y,radius,p);
     }
 
-    // Cached backdrop includes the empty wells and tray, so a drag only redraws the pieces.
+    // The empty wells and tray are cached independently of the moving light.
     Bitmap scenery(int w, int h, float left, float top, float unit, float board, float tray, boolean hyper) {
         Bitmap bg = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         on(new Canvas(bg));
@@ -214,10 +305,6 @@ final class Studio {
         box(12,board-6,388,board+370,23,0x66050724);
         c.drawRoundRect(13,board-11,387,board+363,22,22,
             blend(40,board-12,283,board+364,0xff777dd0,0xff423f88));
-        if (hyper) {
-            fill(WHITE).setShader(new LinearGradient(12,board,387,board+208,SPECTRUM,null,Shader.TileMode.CLAMP));
-            c.drawRoundRect(12,board-12,388,board+364,23,23,p);
-        }
         box(14.5f,board-9.5f,385.5f,board+361.5f,21,0xff111535);
         box(19,board-5,381,board+357,16,0xff0a102c);
         for (int i=0;i<64;i++) {
@@ -228,12 +315,6 @@ final class Studio {
         }
         box(13,tray-64,387,tray+64,24,0x910e1334);
         outline(13,tray-64,387,tray+64,24,1,0x3e96a0ff);
-        if (hyper) {
-            for (int i=0;i<3;i++) {
-                float x=76+124*i;
-                for (int j=0;j<7;j++) line(x-27+j*8,tray+56,x-22+j*8,tray+56,2,alpha(spectrum(j+i),.86f));
-            }
-        }
         for (int x : new int[]{138,262}) line(x,tray-28,x,tray+28,1,0x426876b3);
         for (int i=1;i<TINT.length;i++) gems[i]=makeGem(TINT[i], Math.max(100, (int) (unit*53)));
         c=null;

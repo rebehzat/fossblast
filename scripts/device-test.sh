@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${ANDROID_SERIAL:?Choose an emulator serial with ANDROID_SERIAL}"
 [[ "$ANDROID_SERIAL" == emulator-* ]] || { echo "Use a disposable emulator"; exit 1; }
+[[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || { echo "Emulator required"; exit 1; }
 ./build.sh integration
 adb install -r build/FOSSBlast.apk
 adb install -r build/Tests.apk

@@ -9,7 +9,8 @@ final class Game {
     final int[] cells = new int[64]; // Zero means vacant. Positive values are palette indices.
     final long seed;
     final boolean hyper;
-    long squares;
+    private long legacySquares; // Historical 1.1 combo validation only.
+    private int[] tray; // All three Hyper IDs, including the used slots.
     boolean grace; // A Hyper streak has already used its one quiet move.
     private long first;
     private int used;
@@ -21,8 +22,13 @@ final class Game {
     Game(long seed) { this(seed,false); }
 
     Game(long seed,boolean hyper) {
+        this(seed,hyper,false);
+    }
+
+    private Game(long seed,boolean hyper,boolean restoring) {
         this.seed=seed;
         this.hyper=hyper;
+        if (hyper && !restoring) tray=HyperDealer.deal(seed,first,cells);
     }
 
     Game restart(long newSeed) {
@@ -37,13 +43,14 @@ final class Game {
 
     Pieces.Shape piece(int slot) {
         if (slot < 0 || slot >= 3 || (used & (1 << slot)) != 0) return null;
+        if (hyper) return Pieces.ALL[tray[slot]];
         if (hand[slot] != null) return hand[slot];
         long index = first + slot;
-        int size = hyper ? Pieces.HYPER_SIZE : Pieces.ALL.length;
+        int size = Pieces.ALL.length;
         long period = (Integer.MAX_VALUE / size) * (long) size;
         long sequence = seed + index / period;
         int offset = (int) (index % period);
-        int id = hyper ? Pieces.hyperAt(sequence,offset) : Pieces.at(sequence,offset);
+        int id = Pieces.at(sequence,offset);
         return hand[slot] = Pieces.ALL[id];
     }
 
@@ -93,42 +100,19 @@ final class Game {
             cells[(y + s.y[i]) * 8 + x + s.x[i]] = value;
     }
 
-    /** Count every complete line and square on the same board. Remove their union once. */
+    /** Count crossing lines separately but remove their union once. */
     static final class Clears {
-        final int mask, squares;
-        final long squareCells;
-
-        Clears(int mask,int squares,long squareCells) {
-            this.mask=mask;
-            this.squares=squares;
-            this.squareCells=squareCells;
-        }
-
-        boolean contains(int i) {
-            return cleared(mask,i) || (squareCells & (1L << i))!=0;
-        }
-
-        int count() { return Integer.bitCount(mask)+squares; }
+        final int mask;
+        Clears(int mask) { this.mask=mask; }
+        boolean contains(int i) { return cleared(mask,i); }
+        int count() { return Integer.bitCount(mask); }
     }
 
-    private Clears scan() {
-        int count=0;
-        long union=0;
-        if (hyper) {
-            for (int y=0;y<7;y++) for (int x=0;x<7;x++) {
-                int i=y*8+x;
-                if (cells[i]!=0 && cells[i+1]!=0 && cells[i+8]!=0 && cells[i+9]!=0) {
-                    count++;
-                    union |= 0x303L << i;
-                }
-            }
-        }
-        return new Clears(fullLines(),count,union);
-    }
+    private Clears scan() { return new Clears(fullLines()); }
 
     Clears previewClears(int slot,int x,int y) {
         Pieces.Shape s = piece(slot);
-        if (!fits(s, x, y)) return new Clears(0,0,0);
+        if (!fits(s, x, y)) return new Clears(0);
         stamp(s, x, y, 1);
         Clears clears=scan();
         stamp(s, x, y, 0);
@@ -166,8 +150,7 @@ final class Game {
             grace=false;
         }
         lines += n;
-        squares += clears.squares;
-        long points = s.x.length + (10L * n * n + 5L * clears.squares) * combo;
+        long points = s.x.length + 10L * n * n * combo;
         score += points;
         best = Math.max(best, score);
         Move result = new Move(cells.clone(), clears, points);
@@ -175,7 +158,8 @@ final class Game {
         used |= 1 << slot;
         if (used == 7) {
             first += 3;
-            java.util.Arrays.fill(hand, null);
+            if (hyper) tray=HyperDealer.deal(seed,first,cells);
+            else java.util.Arrays.fill(hand, null);
             used = 0;
         }
         return result;
@@ -188,7 +172,8 @@ final class Game {
         String data = "1:" + seed + ":" + first + ":" + used + ":" + score + ":" + best
             + ":" + lines + ":" + combo + ":" + flags + ":" + grid;
         // Keep Classic byte-compatible with 1.0. Hyper uses a separate preference and format.
-        if (hyper) data = "H" + data.substring(1) + ":" + squares + ":" + (grace ? 1 : 0);
+        if (hyper) data = "H2" + data.substring(1) + ":" + legacySquares + ":" + (grace ? 1 : 0)
+                + ":" + tray[0] + ":" + tray[1] + ":" + tray[2];
         return data + ":" + checksum(data);
     }
 
@@ -201,14 +186,15 @@ final class Game {
     static Game restore(String saved) {
         if (saved == null || saved.length() > 256) return null;
         String[] f = saved.split(":", -1);
-        boolean hyper=f.length==13 && f[0].equals("H");
+        boolean legacy=f.length==13 && f[0].equals("H");
+        boolean hyper=legacy || (f.length==16 && f[0].equals("H2"));
         if ((!hyper && (f.length!=11 || !f[0].equals("1"))) || f[9].length()!=64) return null;
         try {
             if (checksum(saved.substring(0, saved.lastIndexOf(':'))) != Long.parseLong(f[f.length-1])) return null;
-            Game g = new Game(Long.parseLong(f[1]),hyper);
+            Game g = new Game(Long.parseLong(f[1]),hyper,true);
             if (hyper) {
-                g.squares=Long.parseLong(f[10]);
-                if (g.squares<0 || !(f[11].equals("0") || f[11].equals("1"))) return null;
+                g.legacySquares=Long.parseLong(f[10]);
+                if (g.legacySquares<0 || !(f[11].equals("0") || f[11].equals("1"))) return null;
                 g.grace=f[11].equals("1");
             }
             g.first = Long.parseLong(f[2]);
@@ -218,9 +204,17 @@ final class Game {
             g.lines = Long.parseLong(f[6]);
             g.combo = Integer.parseInt(f[7]);
             int flags = Integer.parseInt(f[8]);
-            if (g.first < 0 || g.first % 3 != 0 || g.used < 0 || g.used > 6 ||
+            if (g.first < 0 || g.first > Long.MAX_VALUE-3 || g.first % 3 != 0 || g.used < 0 || g.used > 6 ||
                 g.score < 0 || g.best < g.score || g.lines < 0 || g.combo < 0 ||
-                g.combo > g.lines+g.squares || (g.grace && g.combo==0) || flags < 0 || flags > 7) return null;
+                g.combo > g.lines+g.legacySquares || (g.grace && g.combo==0) || flags < 0 || flags > 7) return null;
+            if (hyper) {
+                g.tray=new int[3];
+                for (int i=0;i<3;i++) {
+                    int id=legacy ? Pieces.legacyHyperAt(g.seed,g.first+i) : Integer.parseInt(f[12+i]);
+                    if (id<0 || id>=Pieces.ALL.length) return null;
+                    g.tray[i]=id;
+                }
+            }
             g.paused = (flags & 1) != 0;
             g.sound = (flags & 2) != 0;
             g.haptics = (flags & 4) != 0;

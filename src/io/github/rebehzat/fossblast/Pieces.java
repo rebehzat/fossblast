@@ -7,17 +7,19 @@ package io.github.rebehzat.fossblast;
  */
 public final class Pieces {
 
-    /** All puzzle shapes. Each consecutive block of ALL.length draws is a bag. */
+    /** All puzzle shapes. In Classic, each consecutive block of ALL.length draws is a bag. */
     public static final Shape[] ALL = buildCatalog();
 
-    // 24 draws: three singles, six dominoes, six short bars, four corners,
-    // three squares and two long bars. Shuffle independently of board state.
-    private static final int[] HYPER = {0,0,0, 1,1,1,2,2,2, 3,3,3,4,4,4, 5,6,7,8, 11,11,11, 9,10};
+    // Frozen 1.1 index mapping, used only to recover an already dealt tray.
+    private static final int[] LEGACY = {0,0,0, 1,1,1,2,2,2, 3,3,3,4,4,4, 5,6,7,8, 11,11,11, 9,10};
 
-    static final int HYPER_SIZE = HYPER.length;
+    static int legacyHyperAt(long seed,long index) {
+        long period=(Integer.MAX_VALUE/LEGACY.length)*(long)LEGACY.length;
+        return LEGACY[shuffle(seed+index/period,(int)(index%period),LEGACY.length)];
+    }
 
-    static int hyperAt(long seed, int drawIndex) {
-        return HYPER[shuffle(seed,drawIndex,HYPER.length)];
+    static int[] candidates(long seed,long first) {
+        return shuffled(seed ^ mix64(first + GAMMA),ALL.length);
     }
 
     private static final long GAMMA = 0x9E3779B97F4A7C15L;
@@ -62,7 +64,10 @@ public final class Pieces {
         }
 
         final int bagIndex = drawIndex / n;
-        final int offset = drawIndex % n;
+        return shuffled(seed ^ mix64((long) bagIndex + GAMMA),n)[drawIndex % n];
+    }
+
+    private static int[] shuffled(long stream,int n) {
 
         final int[] order = new int[n];
         for (int i = 0; i < n; i++) {
@@ -71,7 +76,7 @@ public final class Pieces {
 
         // Each bag gets its own SplitMix64 stream derived only from seed and bagIndex.
         final long[] state = new long[] {
-            mix64(seed ^ mix64((long) bagIndex + GAMMA))
+            mix64(stream)
         };
 
         // Fisher-Yates shuffle: uniform over all permutations of the catalog.
@@ -81,7 +86,7 @@ public final class Pieces {
             order[i] = order[j];
             order[j] = swap;
         }
-        return order[offset];
+        return order;
     }
 
     private static int nextInt(long[] state, int bound) {

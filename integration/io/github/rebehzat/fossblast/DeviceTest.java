@@ -13,7 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Runs in a separate test APK on a disposable Android device. Replaces app data. */
+/** Runs in a separate test APK on a disposable Android emulator. Replaces app data. */
 public final class DeviceTest extends Instrumentation {
     private GameActivity activity;
     private GameView view;
@@ -176,6 +176,37 @@ public final class DeviceTest extends Instrumentation {
         check(game.paused && game.save().equals(prefs.getString("run",null)),"pause save");
     }
 
+    private void hyperLines() {
+        Game seed=new Game(0,true);
+        while (seed.piece(0)!=Pieces.ALL[11]) seed=new Game(seed.seed+1,true);
+        for (int j=2;j<8;j++) { seed.cells[j]=3; seed.cells[j*8]=5; }
+        check(prefs.edit().clear().putBoolean("activeHyper",true)
+                .putString("hyper.run",seed.save()).commit(),"Hyper fixture");
+        launch();
+        ui(()->{
+            check(view.game.hyper,"launch Hyper");
+            tap(76,view.tray);
+            find("Place with top left at row 1, column 1. Clears 2 lines");
+            tap(46,view.board+22);
+            check(view.game.score==44 && view.game.lines==2 && view.game.cells[9]!=0,"Hyper cross");
+            click("Pause and settings");
+            click("Calm effects off");
+            click("Resume");
+            check(view.calm && !view.game.paused,"Hyper calm resume");
+        });
+        closeActivity();
+        check(prefs.edit().putString("hyper.run",new Game(seed.seed,true).save()).commit(),"square fixture");
+        launch();
+        ui(()->{
+            check(view.calm,"calm restored");
+            drag(0,0,0,MotionEvent.ACTION_UP);
+            Game g=view.game;
+            check(g.score==4 && g.lines==0 && g.cells[0]!=0 && g.cells[1]!=0
+                    && g.cells[8]!=0 && g.cells[9]!=0,"2 by 2 must stay");
+        });
+        closeActivity();
+    }
+
     private void runCheck() throws Exception {
         prefs=getTargetContext().getSharedPreferences("local",Context.MODE_PRIVATE);
         Game fixture=new Game(42);
@@ -239,12 +270,20 @@ public final class DeviceTest extends Instrumentation {
             check(!view.game.over() && view.game.score==0 && view.page==GameView.Page.PLAY,"play again");
         });
         closeActivity();
+        hyperLines();
         prefs.edit().clear().commit();
+    }
+
+    static void requireEmulator() {
+        String hardware=android.os.Build.HARDWARE;
+        if (!hardware.startsWith("ranchu") && !hardware.startsWith("goldfish"))
+            throw new IllegalStateException("Tests require a disposable Android emulator");
     }
 
     @Override public void onStart() {
         Bundle result=new Bundle();
         try {
+            requireEmulator();
             runCheck();
             result.putString("stream","FOSSBlast DEVICE PASS. Touch, cancellation, cross clear, tap, deal, menus, restore, restart, game over.");
             finish(-1,result);

@@ -165,6 +165,7 @@ public final class HomeTest extends Instrumentation {
     @Override public void onStart() {
         Bundle result=new Bundle();
         try {
+            DeviceTest.requireEmulator();
             runTest();
             result.putString("stream",restore ? "FOSSBlast PROCESS PASS" : "FOSSBlast HOME PASS");
             finish(-1,result);

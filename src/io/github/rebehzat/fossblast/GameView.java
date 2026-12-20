@@ -32,7 +32,9 @@ final class GameView extends FrameLayout {
     private boolean valid;
     private final boolean[] playable = new boolean[3];
     private final Pieces.Shape[] hand = new Pieces.Shape[3];
-    private String message;
+    private String message,hyperHint;
+    private long clearTargets;
+    private float rainbowPhase;
     private long messageUntil;
     private long movedAt;
     private Game.Move last;
@@ -70,7 +72,11 @@ final class GameView extends FrameLayout {
         ended=!playable[0] && !playable[1] && !playable[2];
         scoreText=Long.toString(game.score);
         bestText=Long.toString(game.best);
-        linesText=Long.toString(game.lines+game.squares);
+        linesText=Long.toString(game.lines);
+        if (game.hyper) {
+            hyperHint=game.combo>0 ? "×"+game.combo+" combo   ·   "+(game.grace ? "Grace move used" : "One grace move")
+                    : "Fill a row or column   ·   Tap a piece for hints";
+        }
     }
 
     @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
@@ -154,6 +160,7 @@ final class GameView extends FrameLayout {
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (!focused) interruptInput();
+        else if (game.hyper) invalidate();
     }
 
     void backgrounded() {
@@ -198,7 +205,7 @@ final class GameView extends FrameLayout {
         syncHand();
         setPage(Page.PLAY);
         layoutScene();
-        if (!ended) tell(game.hyper ? "Hyper   ·   Fill 2 × 2 squares or lines" : "Classic   ·   Fill rows or columns");
+        if (!ended) tell(game.hyper ? "Hyper   ·   Fill rows or columns" : "Classic   ·   Fill rows or columns");
     }
 
     private String switchLabel() { return game.hyper ? "Play Classic" : "Play Hyper"; }
@@ -261,7 +268,7 @@ final class GameView extends FrameLayout {
             add(switchLabel(),232,header,85,52,this::switchMode);
             add("How to play",302,header,52,54,this::help);
             add("Pause and settings",357,header,52,54,this::suspend);
-            add("Score "+scoreText+". Best "+bestText+". Lines "+game.lines+". Squares "+game.squares+". Combo "+game.combo,
+            add("Score "+scoreText+". Best "+bestText+". Lines "+game.lines+". Combo "+game.combo,
                 200,scores,366,72,null);
             for (int i=0;i<3;i++) {
                 final int slot=i;
@@ -271,13 +278,15 @@ final class GameView extends FrameLayout {
                 add(name+(playable[i] ? (choice==i ? ", selected" : "") : ", no space yet"),
                     slotCenter(i),tray,122,128,()->select(slot));
             }
+            clearTargets=0;
             if (choice>=0) {
                 for (int j=0;j<64;j++) {
                     final int x=j%8, y=j/8;
                     if (game.fits(choice,x,y)) {
                         int n=game.previewClears(choice,x,y).count();
+                        if (n>0) clearTargets|=1L<<j;
                         add("Place with top left at row "+(y+1)+", column "+(x+1)+
-                            (n>0 ? ". Clears "+n+(game.hyper ? " groups" : n==1?" line":" lines") : ""),
+                            (n>0 ? ". Clears "+n+(n==1?" line":" lines") : ""),
                             46+x*44, board+22+y*44,44,44,()->commit(choice,x,y));
                     }
                 }
@@ -314,7 +323,9 @@ final class GameView extends FrameLayout {
         message=null;
         choice=choice==slot ? -1 : slot;
         controls();
-        if (choice>=0) announceForAccessibility("Choose a dot for the top left of the piece.");
+        if (choice>=0) announceForAccessibility(game.hyper && clearTargets!=0
+                ? "Choose a position for the top left. Gold stars clear lines."
+                : "Choose a dot for the top left of the piece.");
     }
 
     private void commit(int slot,int x,int y) {
@@ -331,7 +342,7 @@ final class GameView extends FrameLayout {
         fresh=before!=game.dealt();
         movedAt=SystemClock.uptimeMillis();
         int n=last.clears.count();
-        reward=(game.hyper && n>0 ? (n==1 ? "POP   " : n+" POPS   ") : n>1 ? n+" LINES   " : n==1 ? "LINE   " : "")+"+"+last.points+
+        reward=(n>1 ? n+" LINES   " : n==1 ? "LINE   " : "")+"+"+last.points+
             (game.combo>1 ? "   ×"+game.combo+" COMBO" : "");
         syncHand();
         host.persist(game);
@@ -339,8 +350,10 @@ final class GameView extends FrameLayout {
         announceForAccessibility(reward+". Score "+scoreText);
         if (game.haptics) performHapticFeedback(n>0 && Build.VERSION.SDK_INT>=30
             ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.KEYBOARD_TAP);
-        if (game.sound) chimes.play(n==0 ? Chimes.PLUCK : game.hyper ? Chimes.PRISM :
-            (n>1 || game.combo>1) ? Chimes.BLOOM : Chimes.SWEEP,game.combo);
+        if (game.sound) {
+            if (game.hyper) chimes.hyper(n,game.combo);
+            else chimes.play(n==0 ? Chimes.PLUCK : (n>1 || game.combo>1) ? Chimes.BLOOM : Chimes.SWEEP,game.combo);
+        }
         if (!effects() && n>0) {
             message=reward;
             messageUntil=movedAt+1350;
@@ -432,7 +445,16 @@ final class GameView extends FrameLayout {
         art.on(c);
         long now=SystemClock.uptimeMillis();
         long age=last==null ? 2000 : now-movedAt;
-        if (!effects()) age=2000;
+        boolean motion=effects();
+        if (!motion) age=2000;
+        if (game.hyper) {
+            boolean animate=motion && foreground && page==Page.PLAY && hasWindowFocus() && isShown();
+            if (animate) rainbowPhase=(now%14000L)/14000f;
+            art.aurora(board,tray,motion ? rainbowPhase : 0);
+            // Idle movement is gentle. Touch and clear animations use the display cadence.
+            if (animate && (last==null || age>=790 || (age>=480 && last.clears.count()==0)))
+                postInvalidateDelayed(32);
+        }
         art.title(header,game.hyper);
         art.modeSwitch(header,game.hyper);
         art.menuIcon(302,header,true);
@@ -440,14 +462,9 @@ final class GameView extends FrameLayout {
         art.crown(46,scores-14);
         art.caps("BEST",82,scores-14,GOLD);
         art.label(bestText,67,scores+12,23,WHITE,STRONG,97);
-        if (game.hyper) {
-            for (int i=0;i<4;i++) art.box(292+i%2*9,scores-22+i/2*9,299+i%2*9,
-                    scores-15+i/2*9,2,spectrum(i*2));
-            art.caps("CLEARS",346,scores-14,ICE);
-        } else {
-            for (int i=-1;i<=1;i++) art.line(302,scores-14+i*5,316,scores-14+i*5,2.4f,ICE);
-            art.caps("LINES",350,scores-14,ICE);
-        }
+        for (int i=-1;i<=1;i++) art.line(302,scores-14+i*5,316,scores-14+i*5,2.4f,
+                game.hyper ? spectrum(2+i*2) : ICE);
+        art.caps("LINES",350,scores-14,ICE);
         art.label(linesText,333,scores+12,23,WHITE,STRONG,97);
         art.caps("SCORE",200,scores-25,SOFT);
         float bump=age<210 ? (float)Math.sin(age*Math.PI/210)*4 : 0;
@@ -466,8 +483,13 @@ final class GameView extends FrameLayout {
                 art.tile(x+22-d/2,y+22-d/2,d,game.cells[i],1);
             }
             if (choice>=0 && !dragging && game.fits(choice,i%8,i/8)) {
-                art.dot(x+22,y+22,6,0xff121938);
-                art.dot(x+22,y+22,4,ICE);
+                if (game.hyper && (clearTargets & (1L<<i))!=0) {
+                    art.dot(x+22,y+22,11,0xff101638);
+                    art.star(x+22,y+22,10,GOLD);
+                } else {
+                    art.dot(x+22,y+22,6,0xff121938);
+                    art.dot(x+22,y+22,4,ICE);
+                }
             }
         }
         if (age<220 && last.clears.count()==0) {
@@ -497,9 +519,9 @@ final class GameView extends FrameLayout {
             art.shape(s,cx-s.w*size/2,tray-s.h*size/2,size,game.color(i),opacity);
         }
         String advice=message!=null && now<messageUntil ? message :
+                choice>=0 && game.hyper && clearTargets!=0 ? "Tap to place   ·   Gold stars clear lines" :
                 choice>=0 ? "Tap a dot for the piece’s top left" :
-                game.hyper && game.combo>0 ? "×"+game.combo+" combo   ·   "+(game.grace ? "Clear next move to chain" : "One spare move") :
-                game.hyper ? "Pop a 2 × 2 square, row or column" :
+                game.hyper ? hyperHint :
                 game.combo>0 ? "×"+game.combo+" combo   ·   Next line bonus ×"+(game.combo+1) :
                 game.score==0 ? "Drag a piece, or tap one to see where it fits" :
                 "Fill a row or column to clear it";
@@ -536,13 +558,7 @@ final class GameView extends FrameLayout {
             art.outline(xx,yy,xx+44,yy+44,8,2,WHITE);
         }
         art.shape(s,x,y-4,44,color,.94f);
-        if (game.hyper && effects()) {
-            float cx=x+s.w*22, cy=y+s.h*44;
-            for (int i=0;i<7;i++) {
-                float t=i/7f;
-                art.star(cx+(fx-cx)*t+(i-3)*6,cy+6+13*t,3.8f-i*.24f,spectrum(i));
-            }
-        }
+        if (game.hyper && effects()) art.wake(x+s.w*22,y+s.h*44,fx,fy-10);
     }
 
     private void celebration(Canvas c,long age) {
@@ -551,6 +567,16 @@ final class GameView extends FrameLayout {
             // A short expanding rosette follows each landing, with a second ring on clears.
             float t=age/540f;
             float cx=24+(placedX+placed.w*.5f)*44, cy=board+(placedY+placed.h*.5f)*44;
+            if (n>0) {
+                c.save();
+                c.clipRect(12,board-11,388,board+363);
+                art.ripple(cx,cy,t);
+                for (int i=0;i<8;i++) {
+                    if ((last.mask & (1<<i))!=0) art.comet(200,board+22+i*44,false,t);
+                    if ((last.mask & (256<<i))!=0) art.comet(46+i*44,board+176,true,t);
+                }
+                c.restore();
+            }
             for (int i=0;i<(n==0 ? 14 : 28);i++) {
                 double angle=i*Math.PI/7+t*(i<14 ? .64 : -.84);
                 float r=14+(1-(1-t)*(1-t))*(i<14 ? 43 : 95);
@@ -668,7 +694,7 @@ final class GameView extends FrameLayout {
             button(c,"Keep playing",46,true,()->setPage(Page.PLAY));
             button(c,"Start a new run",112,false,this::startOver);
         } else if (page==Page.OVER) {
-            String result="Best  "+bestText+(game.hyper ? "     ·     Clears  " : "     ·     Lines  ")+linesText;
+            String result="Best  "+bestText+"     ·     Lines  "+linesText;
             if (c!=null) {
                 art.label("No remaining piece fits.",200,y+86,17,SOFT,MED,280);
                 art.label(scoreText,200,y+153,51,WHITE,STRONG,268);
@@ -685,8 +711,9 @@ final class GameView extends FrameLayout {
                 {"Play at your pace", "Use all three to draw again. Play ends", "only when no remaining piece fits."}
             };
             if (game.hyper) {
-                rules[1]=new String[]{"Make a square or a line", "Each full 2 × 2 square, row or column", "pops. Overlapping groups all count."};
-                rules[2]=new String[]{"Count your points", "Earn 1 per tile. The bonus is 5 per", "square plus 10 × lines² per move."};
+                rules[0]=new String[]{"Place a piece", "Drag or tap a piece, then tap a dot.", "Gold stars mark line clears."};
+                rules[1]=new String[]{"Make a line", "Fill a whole row or column to clear it.", "Crossing lines clear together."};
+                rules[4]=new String[]{"Deal three more", "New trays favor pieces that fit.", "Play ends when none left can fit."};
                 rules[3]=new String[]{"Chain clears", "Your streak multiplies the bonus.", "Two moves without a clear reset it."};
             }
             for (int i=0;i<rules.length;i++) {
