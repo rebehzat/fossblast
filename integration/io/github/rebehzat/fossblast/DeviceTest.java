@@ -177,6 +177,14 @@ public final class DeviceTest extends Instrumentation {
     }
 
     private void hyperLines() {
+        float previous=0;
+        for (int i=0;i<=100;i++) {
+            float strength=Studio.envelope(i/100f);
+            check(strength>=0 && strength<=1 && (i<=18 ? strength>=previous : strength<=previous),
+                    "single smooth bloom");
+            previous=strength;
+        }
+        check(previous==0 && Studio.envelope(0)==0,"bloom boundaries");
         Game seed=new Game(0,true);
         while (seed.piece(0)!=Pieces.ALL[11]) seed=new Game(seed.seed+1,true);
         for (int j=2;j<8;j++) { seed.cells[j]=3; seed.cells[j*8]=5; }
@@ -185,12 +193,18 @@ public final class DeviceTest extends Instrumentation {
         launch();
         ui(()->{
             check(view.game.hyper,"launch Hyper");
+            String old=view.game.save();
+            drag(0,0,0,MotionEvent.ACTION_CANCEL);
+            drag(0,2,0,MotionEvent.ACTION_UP);
+            check(old.equals(view.game.save()),"Hyper cancel or rejected drop changed state");
             tap(76,view.tray);
             find("Place with top left at row 1, column 1. Clears 2 lines");
             tap(46,view.board+22);
             check(view.game.score==44 && view.game.lines==2 && view.game.cells[9]!=0,"Hyper cross");
             click("Pause and settings");
             click("Calm effects off");
+            click("Music on");
+            click("Haptics on");
             click("Resume");
             check(view.calm && !view.game.paused,"Hyper calm resume");
         });
@@ -198,7 +212,8 @@ public final class DeviceTest extends Instrumentation {
         check(prefs.edit().putString("hyper.run",new Game(seed.seed,true).save()).commit(),"square fixture");
         launch();
         ui(()->{
-            check(view.calm,"calm restored");
+            check(view.calm && !view.music && !view.beat.playing() && !view.game.haptics,
+                    "Calm, music and haptics restored");
             drag(0,0,0,MotionEvent.ACTION_UP);
             Game g=view.game;
             check(g.score==4 && g.lines==0 && g.cells[0]!=0 && g.cells[1]!=0

@@ -21,10 +21,11 @@ rm -rf "$d"
 mkdir -p "$d"/{gen,classes,dex}
 if [[ $mode == apk ]]; then
     python3 scripts/tones.py "$d/res/raw"
+    python3 scripts/beat.py "$d/res/raw/beat.pcm"
     aapt2 compile --dir res -o "$d/art.zip"
     aapt2 compile --dir "$d/res" -o "$d/audio.zip"
     aapt2 link -I "$jarfile" --manifest AndroidManifest.xml --java "$d/gen" \
-      -0 wav -o "$d/base.apk" "$d/art.zip" "$d/audio.zip"
+      -0 wav -0 pcm -o "$d/base.apk" "$d/art.zip" "$d/audio.zip"
     source_dir=src
     out=build/FOSSBlast.apk
     classpath="$jarfile"

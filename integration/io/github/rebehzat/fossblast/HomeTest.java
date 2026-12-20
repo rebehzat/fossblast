@@ -116,6 +116,7 @@ public final class HomeTest extends Instrumentation {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         });
         await(()->pauses>paused && !activity.hasWindowFocus(),"Home and pause");
+        ui(()->check(!view.beat.playing() && !view.cuesEnabled(),"audio continued on Home"));
         getTargetContext().startActivity(new Intent(activity,GameActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
         await(()->resumes>resumed && activity.hasWindowFocus(),"return to game");
@@ -130,12 +131,68 @@ public final class HomeTest extends Instrumentation {
         });
     }
 
+    private void waitForMusic() {
+        await(()->view.beat.playing(),"Hyper playback");
+        long[] head={0};
+        ui(()->head[0]=view.beat.position());
+        await(()->view.beat.position()!=head[0],"advancing playback head");
+    }
+
+    private void pauseHyper() {
+        tapAt(357,view.header);
+        await(()->view.page==GameView.Page.PAUSE && !view.isLayoutRequested(),"pause Hyper");
+        ui(()->check(!view.beat.playing(),"pause did not stop music"));
+    }
+
+    private void resumeHyper() {
+        tapAt(200,view.middle+53);
+        await(()->view.page==GameView.Page.PLAY && !view.isLayoutRequested(),"resume Hyper");
+    }
+
+    private void audio() {
+        waitForMusic();
+        ui(()->{
+            check(view.cuesEnabled(),"initial cues");
+            view.beat.focusChanged(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK);
+            check(!view.beat.playing() && !view.cuesEnabled(),"interruption");
+            view.beat.focusChanged(android.media.AudioManager.AUDIOFOCUS_GAIN);
+            check(view.beat.playing() && view.cuesEnabled(),"focus gain");
+        });
+        pauseHyper();
+        ui(()->{
+            view.beat.focusChanged(android.media.AudioManager.AUDIOFOCUS_GAIN);
+            check(!view.beat.playing(),"late gain resumed paused game");
+        });
+        tapAt(126,view.middle-114);
+        await(()->!view.music && !view.isLayoutRequested(),"music off");
+        resumeHyper();
+        ui(()->check(!view.beat.playing() && view.cuesEnabled(),"effects only"));
+        pauseHyper();
+        tapAt(126,view.middle-114);
+        await(()->view.music && !view.isLayoutRequested(),"music enabled");
+        tapAt(200,view.middle-169);
+        await(()->!view.game.sound && !view.isLayoutRequested(),"master mute");
+        resumeHyper();
+        ui(()->check(!view.beat.playing() && !view.cuesEnabled(),"muted master"));
+        pauseHyper();
+        tapAt(200,view.middle-169);
+        await(()->view.game.sound && !view.isLayoutRequested(),"unmute");
+        tapAt(274,view.middle-114);
+        await(()->!view.cues && !view.isLayoutRequested(),"effects off");
+        tapAt(200,view.middle-4);
+        await(()->view.calm && !view.isLayoutRequested(),"Calm");
+        resumeHyper();
+        waitForMusic();
+        ui(()->check(!view.cuesEnabled(),"music only"));
+    }
+
     private void runTest() {
         SharedPreferences p=getTargetContext().getSharedPreferences("local",Context.MODE_PRIVATE);
         if (!restore) {
             check(p.edit().clear().putString("run",new Game(42).save())
                     .putString("hyper.run",new Game(7,true).save()).commit(),"fixture");
             launch();
+            check(!view.beat.playing(),"Classic started music");
             // The very first touch must work, before any move forces a second layout.
             tapAt(357,view.header);
             await(()->view.page==GameView.Page.PAUSE && !view.isLayoutRequested(),"pause tap");
@@ -146,7 +203,9 @@ public final class HomeTest extends Instrumentation {
             await(()->!view.isLayoutRequested(),"layout after Classic move");
             tapAt(232,view.header);
             await(()->view.game.hyper && !view.isLayoutRequested(),"switch from Classic");
+            waitForMusic();
             interruptDrag();
+            audio();
             // The shell stops this process. Keep independent expected values for the next run.
             check(p.edit().putString("expectedClassic",classic).putString("expectedHyper",view.game.save())
                     .putInt("testPid",android.os.Process.myPid()).commit(),"save comparison");
@@ -154,12 +213,16 @@ public final class HomeTest extends Instrumentation {
             check(p.getInt("testPid",-1)!=android.os.Process.myPid(),"expected a new process");
             launch();
             check(view.game.hyper && view.game.save().equals(p.getString("expectedHyper","")),"Hyper restore");
+            waitForMusic();
+            ui(()->check(view.calm && view.music && !view.cuesEnabled(),"mixer restore"));
             tapAt(232,view.header);
             await(()->!view.game.hyper,"tap Classic after process restart");
             check(view.game.save().equals(p.getString("expectedClassic","")),"Classic restore");
+            ui(()->check(!view.beat.playing() && view.cuesEnabled(),"Classic audio after Hyper"));
             p.edit().remove("expectedClassic").remove("expectedHyper").remove("testPid").commit();
         }
         ui(activity::finish);
+        await(()->activity.isDestroyed() && view.beat.released(),"audio release");
     }
 
     @Override public void onStart() {

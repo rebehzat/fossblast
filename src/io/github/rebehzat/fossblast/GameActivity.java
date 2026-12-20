@@ -39,18 +39,22 @@ public final class GameActivity extends Activity {
         return game;
     }
 
+    boolean music() { return prefs.getBoolean("music",true); }
+    boolean cues() { return prefs.getBoolean("hyperCues",true); }
     boolean calm() { return prefs.getBoolean("calm",false); }
 
     void persist(Game game) {
         String prefix=game.hyper ? "hyper." : "";
         prefs.edit().putString(prefix+"run",game.save()).putLong(prefix+"record",game.best)
             .putBoolean("activeHyper",game.hyper).putBoolean("sound",game.sound)
+            .putBoolean("music",view.music).putBoolean("hyperCues",view.cues)
             .putBoolean("haptics",game.haptics).putBoolean("calm",view.calm).apply();
     }
 
     @Override protected void onResume() {
         super.onResume();
         view.foreground=true;
+        view.syncAudio();
     }
 
     @Override protected void onPause() {

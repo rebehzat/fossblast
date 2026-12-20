@@ -11,6 +11,7 @@ final class Studio {
     private static final int[] SPECTRUM = {0xffff719d,0xffffa361,0xffffdd64,0xff85ed86,
                                             0xff52f8ec,0xff63baff,0xffbf89ff,0xffff719d};
     static int spectrum(int i) { return SPECTRUM[i%7]; }
+    private final Shader band=new LinearGradient(-176,0,176,0,SPECTRUM,null,Shader.TileMode.CLAMP);
     private final Shader rim=new SweepGradient(0,0,SPECTRUM,null);
     private final Matrix spin=new Matrix();
     private float phase;
@@ -29,19 +30,29 @@ final class Studio {
         return p;
     }
 
-    void aurora(float board,float tray,float cycle) {
+    void aurora(float board,float tray,float cycle,float beat) {
         phase=cycle;
         spin.setRotate(360*phase);
         rim.setLocalMatrix(spin);
         c.save();
         c.translate(200,board+176);
-        c.drawRoundRect(-187,-187,187,187,22,22,rainbow(10,.10f));
+        // The rails move with the sample clock. Keep their brightness steady.
+        float lift=.5f+.5f*(float)Math.cos(beat*Math.PI*2);
+        c.drawRoundRect(-187,-187,187,187,22,22,rainbow(10+5*lift,.115f));
+        for (int j=0;j<23;j++) {
+            float y=(j-11)*13;
+            float wave=.5f+.5f*(float)Math.cos(Math.PI*2*(beat-j*.082));
+            float length=2+5*wave+2*lift;
+            int color=alpha(hue(j/23f),.82f);
+            line(-192,y,-192-length,y,3.8f,color);
+            line(192,-y,192+length,-y,3.8f,color);
+        }
         c.drawRoundRect(-187,-187,187,187,22,22,rainbow(3,1));
         c.restore();
 
         // A travelling, braided ribbon fits the gap on both compact and tall screens.
         float gap=tray-64-(board+364),mid=board+364+gap*.5f;
-        float reach=Math.min(15,Math.max(1,gap*.31f));
+        float reach=Math.min(15,Math.max(1,gap*.31f))*(.84f+.16f*lift);
         for (int j=0;j<7;j++) {
             double turn=2*Math.PI*(phase*2+j*.061);
             float a=reach*(float)Math.sin(turn), b=reach*(float)Math.cos(turn);
@@ -56,7 +67,13 @@ final class Studio {
             dot(20,mid+a,1.5f,tint);
             dot(380,mid-a,1.5f,tint);
         }
-        star(200,mid,Math.min(7,gap*.32f),WHITE);
+        star(200,mid,Math.min(6+2*lift,gap*.32f),WHITE);
+        for (int j=0;j<6;j++) {
+            float t=(phase*3+j/6f)%1f;
+            float x=20+t*360;
+            float y=mid+reach*.57f*(float)Math.sin((t-phase*2)*2*Math.PI);
+            star(x,y,2.1f+lift,hue(j/6f));
+        }
         for (int i=0;i<3;i++) {
             float x=76+124*i;
             for (int j=0;j<7;j++) line(x-27+j*8,tray+57,x-22+j*8,tray+57,2,hue((j+i)/7f));
@@ -77,29 +94,74 @@ final class Studio {
         star(endX,endY,5,WHITE);
     }
 
-    void ripple(float x,float y,float t) {
-        c.save();
-        c.translate(x,y);
-        float radius=13+100*t*(2-t);
-        c.drawCircle(0,0,radius,rainbow(4-3*t,.93f*(1-t*t)));
-        c.drawCircle(0,0,radius*.73f,rainbow(1.7f,.76f*(1-t)));
-        c.restore();
+    void snap(float x,float y,float width,float height,float t) {
+        float pad=3+6*t, len=11*(1-t)+7;
+        for (int i=0;i<4;i++) {
+            boolean left=(i&1)==0, top=i<2;
+            float a=left ? x-pad : x+width+pad, b=top ? y-pad : y+height+pad;
+            int color=alpha(hue(i*.25f),1-t);
+            line(a,b,a+(left ? len : -len),b,3,color);
+            line(a,b,a,b+(top ? len : -len),3,color);
+        }
     }
 
-    void comet(float x,float y,boolean vertical,float t) {
+    // One soft attack and one long, smooth decay. No oscillation or repeated pulse.
+    static float envelope(float t) {
+        if (t<=0 || t>=1) return 0;
+        float x=t<.18f ? t/.18f : (1-t)/.82f;
+        return x*x*(3-2*x);
+    }
+
+    void bloom(float x,float y,boolean vertical,float t) {
+        float level=envelope(t);
         c.save();
         c.translate(x,y);
         if (vertical) c.rotate(90);
+        for (int layer=0;layer<3;layer++) {
+            float h=(23-8*layer)*(.62f+.38f*level);
+            fill(alpha(WHITE,level*(.17f+layer*.095f))).setShader(band);
+            c.drawRoundRect(-176,-h,176,h,h,h,p);
+        }
+        // Two colored tails travel along this one line.
         for (int side=-1;side<=1;side+=2) {
             float head=side*169*t*(2-t);
             for (int j=0;j<7;j++) {
-                float tail=side*Math.max(0,Math.abs(head)-96*t);
+                float tail=side*Math.max(0,Math.abs(head)-108*t);
                 float y0=(j-3)*3.2f;
-                line(tail,y0,head,y0*.3f,2.7f,alpha(hue(j/7f),.89f*(1-t*t)));
+                line(tail,y0,head,y0*.3f,2.5f,alpha(hue(j/7f),.82f*level));
             }
-            star(head,0,10*(1-t),alpha(WHITE,1-t));
+            star(head,0,10*level,alpha(hue(.4f),level));
         }
         c.restore();
+    }
+
+    void ripple(float x,float y,float t,boolean combo) {
+        c.save();
+        c.translate(x,y);
+        float radius=13+(combo ? 141 : 112)*t*(2-t);
+        float level=envelope(t);
+        c.drawCircle(0,0,radius,rainbow(5-3*t,.90f*level));
+        c.drawCircle(0,0,radius*.73f,rainbow(2,.76f*level));
+        if (combo) c.drawCircle(0,0,radius*.48f,rainbow(2,.64f*level));
+        c.restore();
+    }
+
+    // Reuse the canvas path and paint. The same move always traces the same arcs.
+    void confetti(float x,float y,int k,float t) {
+        double angle=k*2.39996;
+        float distance=(45+(k*37)%86)*t*(2-t);
+        float a=x+(float)Math.cos(angle)*distance;
+        float b=y+(float)Math.sin(angle)*distance*.68f+107*t*t-93*t;
+        float size=(3+k%4)*(1-t*.58f);
+        int color=alpha(hue((k%11)/11f),envelope(t));
+        if (k%5==0) star(a,b,size*1.95f,color);
+        else {
+            c.save();
+            c.rotate(k*91+t*236,a,b);
+            float w=size*(.35f+.2f*(float)Math.cos(angle+t*9));
+            box(a-w,b-size,a+w,b+size,1.3f,color);
+            c.restore();
+        }
     }
 
     private final Shader switchRim=new LinearGradient(193,0,271,0,SPECTRUM,null,Shader.TileMode.CLAMP);
@@ -261,7 +323,7 @@ final class Studio {
     }
 
     // The empty wells and tray are cached independently of the moving light.
-    Bitmap scenery(int w, int h, float left, float top, float unit, float board, float tray, boolean hyper) {
+    Bitmap scenery(int w, int h, float left, float top, float unit, float board, float tray, boolean hyper, float header, float scores) {
         Bitmap bg = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         on(new Canvas(bg));
         c.drawRect(0,0,w,h,blend(0,0,0,h,0xff10132f,0xff202054));
@@ -316,6 +378,12 @@ final class Studio {
         box(13,tray-64,387,tray+64,24,0x910e1334);
         outline(13,tray-64,387,tray+64,24,1,0x3e96a0ff);
         for (int x : new int[]{138,262}) line(x,tray-28,x,tray+28,1,0x426876b3);
+        // Static polygons and title lettering need no per-frame coordinate arrays.
+        title(header,hyper);
+        modeSwitch(header,hyper);
+        menuIcon(302,header,true);
+        menuIcon(357,header,false);
+        crown(46,scores-14);
         for (int i=1;i<TINT.length;i++) gems[i]=makeGem(TINT[i], Math.max(100, (int) (unit*53)));
         c=null;
         return bg;

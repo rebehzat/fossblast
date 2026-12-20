@@ -15,6 +15,8 @@ final class GameView extends FrameLayout {
     private final GameActivity host;
     private final Studio art = new Studio();
     private final Chimes chimes;
+    final Beat beat;
+    boolean music,cues;
     Game game;
     Page page;
     private Page beforeHelp;
@@ -29,10 +31,16 @@ final class GameView extends FrameLayout {
     private boolean childGesture;
     boolean foreground, calm;
     private int targetX, targetY;
-    private boolean valid;
+    private boolean valid, snapped;
+    private int previewMask, rejected=-1;
+    private long rejectedAt, pickedAt, snappedAt;
+    private float beatPhase;
+    // At most one ambient redraw pending, even while touch events request frames.
+    private boolean queued;
+    private final Runnable ambient=()->{ queued=false; invalidate(); };
     private final boolean[] playable = new boolean[3];
     private final Pieces.Shape[] hand = new Pieces.Shape[3];
-    private String message,hyperHint;
+    private String message,playHint;
     private long clearTargets;
     private float rainbowPhase;
     private long messageUntil;
@@ -55,6 +63,9 @@ final class GameView extends FrameLayout {
         this.game=game;
         calm=host.calm();
         this.chimes=chimes;
+        music=host.music();
+        cues=host.cues();
+        beat=new Beat(host,chimes);
         slop = ViewConfiguration.get(host).getScaledTouchSlop();
         setWillNotDraw(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -62,7 +73,17 @@ final class GameView extends FrameLayout {
         syncHand();
     }
 
-    private void playEnd() { if (game.sound) chimes.play(Chimes.REST,0); }
+    void syncAudio() {
+        beat.enable(foreground && hasWindowFocus() && game.hyper && music && game.sound
+                && page==Page.PLAY && !ended);
+    }
+
+    boolean cuesEnabled() {
+        return game.sound && foreground && hasWindowFocus() && (!game.hyper || cues)
+                && !beat.interrupted();
+    }
+
+    private void playEnd() { if (cuesEnabled()) chimes.play(Chimes.REST,0); }
 
     private void syncHand() {
         for (int i=0;i<3;i++) {
@@ -74,8 +95,12 @@ final class GameView extends FrameLayout {
         bestText=Long.toString(game.best);
         linesText=Long.toString(game.lines);
         if (game.hyper) {
-            hyperHint=game.combo>0 ? "×"+game.combo+" combo   ·   "+(game.grace ? "Grace move used" : "One grace move")
+            playHint=game.combo>0 ? "×"+game.combo+" combo   ·   "+(game.grace ? "Grace move used" : "One grace move")
                     : "Fill a row or column   ·   Tap a piece for hints";
+        } else {
+            playHint=game.combo>0 ? "×"+game.combo+" combo   ·   Next line bonus ×"+(game.combo+1) :
+                    game.score==0 ? "Drag a piece, or tap one to see where it fits" :
+                    "Fill a row or column to clear it";
         }
     }
 
@@ -127,7 +152,7 @@ final class GameView extends FrameLayout {
         board=160+extra*.39f;
         tray=603+extra*.72f;
         hint=685+extra*.82f;
-        background=art.scenery(getWidth(), getHeight(),left,top,unit,board,tray,game.hyper);
+        background=art.scenery(getWidth(), getHeight(),left,top,unit,board,tray,game.hyper,header,scores);
         controls();
     }
 
@@ -138,6 +163,7 @@ final class GameView extends FrameLayout {
         held=-1;
         dragging=false;
         valid=false;
+        snapped=false;
         invalidate();
     }
 
@@ -152,6 +178,7 @@ final class GameView extends FrameLayout {
     }
 
     private void interruptInput() {
+        rejected=-1;
         cancelGesture();
         cancelPendingInputEvents();
         if (choice>=0) { choice=-1; controls(); }
@@ -159,12 +186,19 @@ final class GameView extends FrameLayout {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (!focused) interruptInput();
-        else if (game.hyper) invalidate();
+        if (!focused) {
+            interruptInput();
+            beat.enable(false);
+            chimes.hush();
+        } else {
+            syncAudio();
+            if (game.hyper) invalidate();
+        }
     }
 
     void backgrounded() {
         foreground=false;
+        beat.enable(false);
         interruptInput();
         if (ended) setPage(Page.OVER);
         else host.persist(game);
@@ -177,8 +211,11 @@ final class GameView extends FrameLayout {
         choice=-1;
         message=null;
         last=null;
+        rejected=-1;
         page=next;
         game.paused=next!=Page.PLAY && next!=Page.OVER;
+        if (game.paused) chimes.hush();
+        syncAudio();
         host.persist(game);
         controls();
     }
@@ -187,7 +224,12 @@ final class GameView extends FrameLayout {
         setPage(game.over() ? Page.OVER : Page.PAUSE);
     }
 
-    void shutdown() { cancelGesture(); removeCallbacks(finishRun); }
+    void shutdown() {
+        cancelGesture();
+        removeCallbacks(finishRun);
+        removeCallbacks(ambient);
+        beat.close();
+    }
 
     boolean back() {
         if (page==Page.CONFIRM) setPage(Page.PAUSE);
@@ -200,6 +242,7 @@ final class GameView extends FrameLayout {
     }
 
     private void switchMode() {
+        chimes.hush();
         host.persist(game);
         game=host.load(!game.hyper);
         syncHand();
@@ -276,7 +319,7 @@ final class GameView extends FrameLayout {
                 if (s==null) continue;
                 String name=NAMES[game.color(i)]+" "+s.name+", "+s.w+" wide by "+s.h+" tall";
                 add(name+(playable[i] ? (choice==i ? ", selected" : "") : ", no space yet"),
-                    slotCenter(i),tray,122,128,()->select(slot));
+                    slotCenter(i),tray,122,128,()->select(slot,false));
             }
             clearTargets=0;
             if (choice>=0) {
@@ -317,9 +360,31 @@ final class GameView extends FrameLayout {
         invalidate();
     }
 
-    private void select(int slot) {
+    private void feedback(int kind) {
+        if (game.haptics && foreground && hasWindowFocus()) performHapticFeedback(kind);
+    }
+
+    private void pick() {
+        pickedAt=SystemClock.uptimeMillis();
+        feedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        invalidate();
+    }
+
+    private void reject(int slot,String hint) {
+        if (game.hyper) {
+            rejected=slot;
+            rejectedAt=SystemClock.uptimeMillis();
+            feedback(Build.VERSION.SDK_INT>=30 ? HapticFeedbackConstants.REJECT
+                    : HapticFeedbackConstants.KEYBOARD_TAP);
+        }
+        if (game.hyper) postInvalidateDelayed(470);
+        tell(hint);
+    }
+
+    private void select(int slot,boolean fromTouch) {
         if (slot<0 || slot>2 || hand[slot]==null) return;
-        if (!playable[slot]) { tell("No space for this piece yet"); return; }
+        if (!playable[slot]) { reject(slot,"No space for this piece yet"); return; }
+        if (game.hyper && !fromTouch && choice!=slot) pick();
         message=null;
         choice=choice==slot ? -1 : slot;
         controls();
@@ -333,7 +398,7 @@ final class GameView extends FrameLayout {
         long before=game.dealt();
         Pieces.Shape piece=game.piece(slot);
         Game.Move result=game.place(slot,x,y);
-        if (result==null) { tell("Choose a highlighted dot"); return; }
+        if (result==null) { reject(slot,"Choose a highlighted dot"); return; }
         choice=-1;
         message=null;
         last=result;
@@ -348,9 +413,15 @@ final class GameView extends FrameLayout {
         host.persist(game);
         controls();
         announceForAccessibility(reward+". Score "+scoreText);
-        if (game.haptics) performHapticFeedback(n>0 && Build.VERSION.SDK_INT>=30
+        if (game.hyper) {
+            // One action per release, including a combined clear and placement.
+            if (n==0) feedback(HapticFeedbackConstants.CONTEXT_CLICK);
+            else if (n>1 || game.combo>1) feedback(HapticFeedbackConstants.LONG_PRESS);
+            else feedback(Build.VERSION.SDK_INT>=30 ? HapticFeedbackConstants.CONFIRM
+                    : HapticFeedbackConstants.VIRTUAL_KEY);
+        } else if (game.haptics) performHapticFeedback(n>0 && Build.VERSION.SDK_INT>=30
             ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.KEYBOARD_TAP);
-        if (game.sound) {
+        if (cuesEnabled()) {
             if (game.hyper) chimes.hyper(n,game.combo);
             else chimes.play(n==0 ? Chimes.PLUCK : (n>1 || game.combo>1) ? Chimes.BLOOM : Chimes.SWEEP,game.combo);
         }
@@ -359,7 +430,10 @@ final class GameView extends FrameLayout {
             messageUntil=movedAt+1350;
             postInvalidateDelayed(1360);
         }
-        if (ended) postDelayed(finishRun,effects() ? 760 : 0);
+        if (ended) {
+            syncAudio();
+            postDelayed(finishRun,effects() ? 760 : 0);
+        }
     }
 
     private boolean passDownToControls(MotionEvent e) {
@@ -372,12 +446,14 @@ final class GameView extends FrameLayout {
         if (!foreground) return false;
         if (action==MotionEvent.ACTION_DOWN) {
             cancelGesture();
+            rejected=-1;
             gestureStart=e.getDownTime();
             if (page!=Page.PLAY || ended || unit<=0) return passDownToControls(e);
             float x=(e.getX()-left)/unit, y=(e.getY()-top)/unit;
             int slot=(int)Math.floor((x-14)/124);
             if (slot>=0 && slot<3 && Math.abs(y-tray)<68 && hand[slot]!=null) held=slot;
             else if (x<24 || x>=376 || y<board || y>=board+352) return passDownToControls(e);
+            if (game.hyper && held>=0 && playable[held] && choice!=held) pick();
             pointer=e.getPointerId(0);
             downX=e.getX(); downY=e.getY();
             fx=x; fy=y;
@@ -405,20 +481,28 @@ final class GameView extends FrameLayout {
         if (i<0) { resetTouch(); return true; }
         fx=(e.getX(i)-left)/unit; fy=(e.getY(i)-top)/unit;
         if (Math.hypot(e.getX(i)-downX,e.getY(i)-downY)>slop) dragging=true;
-        if (held>=0 && dragging) aim();
+        if (held>=0 && dragging) {
+            aim();
+            if (game.hyper && valid && !snapped && action==MotionEvent.ACTION_MOVE) {
+                snapped=true;
+                snappedAt=SystemClock.uptimeMillis();
+                // One detent per drag. Skip it on fast flicks close to the pickup.
+                if (snappedAt-pickedAt>=65) feedback(HapticFeedbackConstants.CLOCK_TICK);
+            }
+        }
         if (action==MotionEvent.ACTION_UP) {
             int slot=held;
             boolean drop=dragging && valid;
             boolean tap=!dragging;
             resetTouch();
             if (drop) commit(slot,targetX,targetY);
-            else if (tap && slot>=0) select(slot);
+            else if (tap && slot>=0) select(slot,true);
             else if (tap && choice>=0 && fx>=24 && fx<376 && fy>=board && fy<board+352)
                 commit(choice,(int)((fx-24)/44),(int)((fy-board)/44));
             else if (tap && choice<0) tell("Choose a piece below");
-            else if (slot>=0 && !playable[slot]) tell("No space for this piece yet");
+            else if (slot>=0 && !playable[slot]) reject(slot,"No space for this piece yet");
             else if (slot>=0 && fy>board && fy<board+373 && fx>=24 && fx<=376)
-                tell("Move until the edges light up");
+                reject(slot,"Move until the edges light up");
         }
         invalidate();
         return true;
@@ -430,10 +514,14 @@ final class GameView extends FrameLayout {
         Pieces.Shape s=hand[held];
         float x=(fx-24)/44-s.w*.5f;
         float y=(fy-lift(s)-board)/44-s.h*.5f;
+        int oldX=targetX, oldY=targetY;
+        boolean wasValid=valid;
         targetX=Math.max(0, Math.min(8-s.w, Math.round(x)));
         targetY=Math.max(0, Math.min(8-s.h, Math.round(y)));
         valid=fx>=7 && fx<=393 && fy>=board && fy<=board+408 &&
             y>=-s.h*.5f-.5f && y<=8-s.h+.66f && game.fits(held,targetX,targetY);
+        if (valid && (!wasValid || oldX!=targetX || oldY!=targetY))
+            previewMask=game.preview(held,targetX,targetY);
     }
 
     @Override protected void onDraw(Canvas c) {
@@ -449,17 +537,16 @@ final class GameView extends FrameLayout {
         if (!motion) age=2000;
         if (game.hyper) {
             boolean animate=motion && foreground && page==Page.PLAY && hasWindowFocus() && isShown();
-            if (animate) rainbowPhase=(now%14000L)/14000f;
-            art.aurora(board,tray,motion ? rainbowPhase : 0);
-            // Idle movement is gentle. Touch and clear animations use the display cadence.
-            if (animate && (last==null || age>=790 || (age>=480 && last.clears.count()==0)))
-                postInvalidateDelayed(32);
+            if (animate) {
+                rainbowPhase=(now%14000L)/14000f;
+                beatPhase=beat.phase(now);
+            }
+            art.aurora(board,tray,motion ? rainbowPhase : 0,motion ? beatPhase : .5f);
+            if (animate && !queued && (last==null || age>=790 || (age>=480 && last.clears.count()==0))) {
+                queued=true;
+                postDelayed(ambient,32);
+            }
         }
-        art.title(header,game.hyper);
-        art.modeSwitch(header,game.hyper);
-        art.menuIcon(302,header,true);
-        art.menuIcon(357,header,false);
-        art.crown(46,scores-14);
         art.caps("BEST",82,scores-14,GOLD);
         art.label(bestText,67,scores+12,23,WHITE,STRONG,97);
         for (int i=-1;i<=1;i++) art.line(302,scores-14+i*5,316,scores-14+i*5,2.4f,
@@ -506,11 +593,21 @@ final class GameView extends FrameLayout {
                 art.star(cx,tray,6,0x538392c9);
                 continue;
             }
+            if (game.hyper && (held==i || choice==i) && !dragging) {
+                float t=motion ? Math.min(1,(now-pickedAt)/210f) : 1;
+                art.outline(cx-56,tray-58,cx+56,tray+58,16,2+2*(1-t),ICE);
+            }
+            if (game.hyper && rejected==i && now-rejectedAt<460) {
+                float strength=motion ? 1-(now-rejectedAt)/460f : 1;
+                art.outline(cx-56,tray-58,cx+56,tray+58,16,2.4f,alpha(0xffff91ad,strength));
+            }
             if (choice==i && !dragging) {
                 art.box(cx-57,tray-59,cx+57,tray+59,18,0x263ff1dd);
                 art.outline(cx-57,tray-59,cx+57,tray+59,18,1.8f,ICE);
             }
             float size=Math.min(28,108f/Math.max(s.w,s.h));
+            if (game.hyper && motion && !dragging && (held==i || choice==i) && now-pickedAt<210)
+                size*=1+.055f*(float)Math.sin((now-pickedAt)*Math.PI/210);
             if (fresh && age<300) {
                 float t=Math.max(0, Math.min(1,(age-i*32)/225f));
                 size*=1-(float)Math.pow(1-t,3)*.65f;
@@ -521,16 +618,13 @@ final class GameView extends FrameLayout {
         String advice=message!=null && now<messageUntil ? message :
                 choice>=0 && game.hyper && clearTargets!=0 ? "Tap to place   ·   Gold stars clear lines" :
                 choice>=0 ? "Tap a dot for the piece’s top left" :
-                game.hyper ? hyperHint :
-                game.combo>0 ? "×"+game.combo+" combo   ·   Next line bonus ×"+(game.combo+1) :
-                game.score==0 ? "Drag a piece, or tap one to see where it fits" :
-                "Fill a row or column to clear it";
+                playHint;
         art.label(advice,200,hint,14,choice>=0 || game.combo>0 ? ICE : SOFT,MED,362);
         if (age<(last!=null && last.clears.count()==0 ? 480 : 790)) {
             celebration(c,age);
             postInvalidateOnAnimation();
         }
-        if (dragging && held>=0) drawDrag();
+        if (dragging && held>=0) drawDrag(now,motion);
         if (page!=Page.PLAY) {
             c.drawColor(0xc1050820);
             dialog(c);
@@ -538,15 +632,14 @@ final class GameView extends FrameLayout {
         c.restore();
     }
 
-    private void drawDrag() {
+    private void drawDrag(long now,boolean motion) {
         Pieces.Shape s=hand[held];
         int color=game.color(held);
         if (!valid) {
             art.shape(s,fx-s.w*22,fy-lift(s)-s.h*22,44,color,.77f);
             return;
         }
-        Game.Clears preview=game.previewClears(held,targetX,targetY);
-        for (int i=0;i<64;i++) if (preview.contains(i)) {
+        for (int i=0;i<64;i++) if (Game.cleared(previewMask,i)) {
             float x=24+i%8*44, y=board+i/8*44;
             art.box(x+1,y+1,x+43,y+43,7,0x55ffffff);
             art.outline(x+1,y+1,x+43,y+43,7,2,game.hyper ? spectrum(i) : WHITE);
@@ -558,33 +651,54 @@ final class GameView extends FrameLayout {
             art.outline(xx,yy,xx+44,yy+44,8,2,WHITE);
         }
         art.shape(s,x,y-4,44,color,.94f);
-        if (game.hyper && effects()) art.wake(x+s.w*22,y+s.h*44,fx,fy-10);
+        if (game.hyper && motion) {
+            art.wake(x+s.w*22,y+s.h*44,fx,fy-10);
+            if (snapped && now-snappedAt<230)
+                art.snap(x,y,s.w*44,s.h*44,(now-snappedAt)/230f);
+        }
+    }
+
+    private void hyperLanding(Canvas c,long age,int n) {
+        float cx=24+(placedX+placed.w*.5f)*44, cy=board+(placedY+placed.h*.5f)*44;
+        c.save();
+        c.clipRect(12,board-11,388,board+363);
+        if (n==0) {
+            float t=Math.min(1,age/450f);
+            for (int i=0;i<14;i++) {
+                double angle=i*Math.PI/7+t*.64;
+                float r=14+(1-(1-t)*(1-t))*43;
+                float x=cx+(float)Math.cos(angle)*r, y=cy+(float)Math.sin(angle)*r;
+                art.star(x,y,(i%3+4)*(1-t),alpha(spectrum(i),1-t*t));
+            }
+        } else {
+            // Let the tiles shrink away under a single colored bloom.
+            if (age<210) {
+                float t=age/210f, d=44*(1-t*t);
+                for (int i=0;i<64;i++) if (last.clears.contains(i))
+                    art.tile(46+(i%8)*44-d/2,board+22+(i/8)*44-d/2,d,last.beforeClear[i],1-t);
+            }
+            if (age<610) {
+                float t=age/610f;
+                for (int i=0;i<8;i++) {
+                    if ((last.mask & (1<<i))!=0) art.bloom(200,board+22+i*44,false,t);
+                    if ((last.mask & (256<<i))!=0) art.bloom(46+i*44,board+176,true,t);
+                }
+                art.ripple(cx,cy,t,n>1 || game.combo>1);
+            }
+            int perCell=Math.min(6,64/(n*8));
+            int k=0;
+            for (int i=0;i<64;i++) if (last.clears.contains(i)) {
+                for (int j=0;j<perCell;j++,k++)
+                    art.confetti(46+i%8*44,board+22+i/8*44,k,age/790f);
+            }
+        }
+        c.restore();
     }
 
     private void celebration(Canvas c,long age) {
         int n=last.clears.count();
-        if (game.hyper && age<540) {
-            // A short expanding rosette follows each landing, with a second ring on clears.
-            float t=age/540f;
-            float cx=24+(placedX+placed.w*.5f)*44, cy=board+(placedY+placed.h*.5f)*44;
-            if (n>0) {
-                c.save();
-                c.clipRect(12,board-11,388,board+363);
-                art.ripple(cx,cy,t);
-                for (int i=0;i<8;i++) {
-                    if ((last.mask & (1<<i))!=0) art.comet(200,board+22+i*44,false,t);
-                    if ((last.mask & (256<<i))!=0) art.comet(46+i*44,board+176,true,t);
-                }
-                c.restore();
-            }
-            for (int i=0;i<(n==0 ? 14 : 28);i++) {
-                double angle=i*Math.PI/7+t*(i<14 ? .64 : -.84);
-                float r=14+(1-(1-t)*(1-t))*(i<14 ? 43 : 95);
-                float x=cx+(float)Math.cos(angle)*r, y=cy+(float)Math.sin(angle)*r;
-                art.star(x,y,(i%3+4)*(1-t),alpha(spectrum(i),1-t*t));
-            }
-        }
-        if (n>0 && age<630) {
+        if (game.hyper) hyperLanding(c,age,n);
+        else if (n>0 && age<630) {
             for (int i=0;i<64;i++) if (last.clears.contains(i)) {
                 int tint=last.beforeClear[i];
                 float cx=46+i%8*44, cy=board+22+i/8*44;
@@ -593,10 +707,10 @@ final class GameView extends FrameLayout {
                 if (t<.53f) {
                     float d=44*(1+Math.min(.1f,t*.7f)-Math.max(0,t-.16f)*2.95f);
                     art.tile(cx-d/2,cy-d/2,d,tint,1);
-                    int sparkle=game.hyper ? alpha(spectrum(i),.8f) : 0xecffffff;
+                    int sparkle=0xecffffff;
                     art.box(cx-d/2,cy-d/2,cx+d/2,cy+d/2,d*.17f,alpha(sparkle,1-t));
                 }
-                int fragments=game.hyper ? 7 : 4;
+                int fragments=4;
                 for (int k=0;k<fragments;k++) {
                     double a=i*19.73+k*Math.PI*2/fragments;
                     float dist=(35+((i*7+k*9)%35))*t;
@@ -606,7 +720,7 @@ final class GameView extends FrameLayout {
                     else {
                         c.save();
                         c.rotate(i*9+t*225,x,y);
-                        art.box(x-size,y-size,x+size,y+size,1.8f,alpha(game.hyper ? spectrum(i+k) : TINT[tint],1-t*t));
+                        art.box(x-size,y-size,x+size,y+size,1.8f,alpha(TINT[tint],1-t*t));
                         c.restore();
                     }
                 }
@@ -651,6 +765,23 @@ final class GameView extends FrameLayout {
         art.dot(value ? 311 : 288,y,10,value ? 0xff142047 : WHITE);
     }
 
+    private void mixer(Canvas c,float x,String name,boolean value,boolean isMusic) {
+        float y=middle-114;
+        if (c==null) {
+            add(name+(value ? " on" : " off")+(game.sound ? "" : ", muted by Sound"),x,y,140,54,()->{
+                if (isMusic) music=!music;
+                else cues=!cues;
+                host.persist(game);
+                controls();
+            });
+            return;
+        }
+        art.box(x-70,y-25,x+70,y+25,14,0xff252e59);
+        art.label(name,x-28,y,15,WHITE,BOLD,66);
+        art.label(value ? "On" : "Off",x+27,y,14,value && game.sound ? ICE : SOFT,MED,38);
+        art.dot(x+52,y,5,value && game.sound ? ICE : 0xff6879aa);
+    }
+
     // One source of bounds and labels for the visible dialog and its accessibility tree.
     private void dialog(Canvas c) {
         int half=page==Page.HELP ? 291 : page==Page.PAUSE ? 298 : page==Page.OVER ? 212 : 184;
@@ -665,27 +796,33 @@ final class GameView extends FrameLayout {
         } else add(title,200,y+46,300,48,null);
         if (page==Page.PAUSE) {
             if (c!=null) art.caps(game.hyper ? "HYPER ENDLESS" : "CLASSIC ENDLESS",200,y+81,ICE);
-            toggle(c,"Sound",-160,game.sound,()->{
+            boolean hyper=game.hyper;
+            toggle(c,"Sound",hyper ? -169 : -160,game.sound,()->{
                 game.sound=!game.sound;
-                if (game.sound) chimes.play(Chimes.PLUCK,0); else chimes.hush();
+                if (!game.sound) chimes.hush();
+                else if (!game.hyper) chimes.play(Chimes.PLUCK,0);
                 host.persist(game);
                 controls();
             });
-            toggle(c,"Haptics",-102,game.haptics,()->{
+            if (hyper) {
+                mixer(c,126,"Music",music,true);
+                mixer(c,274,"SFX",cues,false);
+            }
+            toggle(c,"Haptics",hyper ? -59 : -102,game.haptics,()->{
                 game.haptics=!game.haptics;
                 if (game.haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 host.persist(game);
                 controls();
             });
-            toggle(c,"Calm effects",-44,calm,()->{
+            toggle(c,"Calm effects",hyper ? -4 : -44,calm,()->{
                 calm=!calm;
                 host.persist(game);
                 controls();
             });
-            button(c,"Resume",28,true,()->setPage(Page.PLAY));
-            button(c,switchLabel(),91,false,this::switchMode);
-            button(c,"How to play",154,false,this::help);
-            button(c,"Restart",217,false,()->setPage(Page.CONFIRM));
+            button(c,"Resume",hyper ? 53 : 28,true,()->setPage(Page.PLAY));
+            button(c,switchLabel(),hyper ? 110 : 91,false,this::switchMode);
+            button(c,"How to play",hyper ? 167 : 154,false,this::help);
+            button(c,"Restart",hyper ? 224 : 217,false,()->setPage(Page.CONFIRM));
         } else if (page==Page.CONFIRM) {
             if (c!=null) {
                 art.label("This ends your current run.",200,y+109,17,SOFT,MED,296);

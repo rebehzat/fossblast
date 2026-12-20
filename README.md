@@ -2,7 +2,9 @@
 
 An offline Android puzzle with two endless modes. Fit three pieces at a time onto an 8 × 8 board. There is no clock, level cap or move limit.
 
-**New in 1.2** — Tap **Hyper** for the full set of 36 shapes, trays that take the board into account, moving rainbows and musical combos. In both modes, only full rows and columns clear. A filled 2 × 2 square stays on the board unless its tiles belong to a full line.
+**New in 1.3** — Hyper adds a four-bar beat, moving rainbow accents, touch feedback and a single soft bloom along each cleared line. Play at your own pace. The beat has no effect on scoring, piece selection, placement timing or combos.
+
+Tap **Hyper** to play with all 36 shapes and board-aware trays. In both modes, only full rows and columns clear. A filled 2 × 2 square stays on the board unless its tiles belong to a full line.
 
 Classic is the default. Switch in the header, on Pause or on the end screen. Each mode keeps its own board, tray, streak and best score. Classic keeps its original rules, deal sequence and sounds.
 
@@ -30,11 +32,18 @@ The first clearing move starts the streak at 1. Each further clearing move adds 
 
 ### Settings and saves
 
-The question mark opens the current rules. Pause lets you resume, restart the current board with confirmation, or toggle sound, haptics and **Calm effects**. These preferences apply to both modes. Calm effects keeps the colors and score feedback while stopping the moving rim, light ribbons, trails, rings and bursts. Hyper plays a four-chord progression across a combo and adds a rising flourish on multi-line clears.
+The question mark opens the rules. Pause lets you resume, restart the current board with confirmation, or adjust the following settings.
+
+- **Sound** is the master switch for both modes. Turning it off mutes all game audio and preserves the mix you chose.
+- **Music** controls the Hyper beat. **SFX** controls Hyper placement sounds, combo chords and clear flourishes. Both start enabled. To hear only the effects, leave Sound and SFX on and turn Music off. Classic always uses its original cues with no backing track.
+- **Haptics** uses Android's system preference. Hyper gives feedback on pickup, the first valid snap, placement, a rejected drop and a line clear. A fast pickup can skip the snap tick. Moving around the board never repeats it.
+- **Calm effects** keeps the static colors, legal move hints and score feedback. It stops the moving rim, light ribbons, beat animation, trails and bursts. Disabling Android animators also suppresses motion.
+
+Hyper requests audio focus while playing music. The loop pauses on a focus interruption, when another app comes forward or when a menu opens. A temporary interruption can resume on focus gain. After a permanent loss, resume play from Pause to request focus again. The loop is generated locally at 120 BPM. A quiet backing track leaves room for the four-chord combo progression.
 
 The game saves after each move and settings change, including the partially used hand and future draw position. Restart keeps your best and preferences. Android app data removal or uninstalling erases both saves.
 
-**Upgrading an existing install** requires the original application ID and signing key. Classic reads 1.0 and 1.1 saves unchanged. For Hyper, 1.2 reconstructs all three slots from the 1.1 seed, old draw index and original small-piece shuffle. It retains used slots, colors, board, score, best and any active combo. Earlier square bonuses stay in the score. The counter now shows lines only. The new save stores all three shape IDs, so switching, pausing and relaunching cannot reroll the current tray. Only the next refill uses the new dealer. The public build uses the application ID below. A separately packaged installation with a different ID keeps separate app data.
+**Upgrading an existing install** requires the original application ID and signing key. Version 1.3 keeps both 1.2 save formats and stores mixer preferences separately. Classic also reads 1.0 and 1.1 saves unchanged. For a Hyper game from 1.1, the app reconstructs all three slots from the saved seed, old draw index and original small-piece shuffle. It retains used slots, colors, board, score, best and any active combo. Earlier square bonuses stay in the score. The counter now shows lines only. The new save stores all three shape IDs, so switching, pausing and relaunching cannot reroll the current tray. Only the next refill uses the new dealer. The public build uses the application ID below. A separately packaged installation with a different ID keeps separate app data.
 
 Controls have English accessibility labels. Select a tray piece to expose legal positions as individual buttons with row, column and line counts. With no selection, the board describes the occupied columns by row. Tile colors are decorative. Motion effects honor Android's disabled animator setting. Haptics use the system feedback preference.
 
@@ -55,7 +64,7 @@ All state lives in private Android SharedPreferences. The manifest requests **ze
 
 ## Android compatibility
 
-FOSSBlast 1.2 is distributed here as source code under the MIT license. The app ID is `io.github.rebehzat.fossblast`. It targets Android 15 (API 35) and requires Android 8.0 (API 26) or newer. The build produces a standalone APK with no native libraries or secondary downloads. It runs on ARM64 devices and x86_64 emulators.
+FOSSBlast 1.3 is distributed here as source code under the MIT license. The app ID is `io.github.rebehzat.fossblast`. It targets Android 15 (API 35) and requires Android 8.0 (API 26) or newer. The build produces a standalone APK with no native libraries or secondary downloads. It runs on ARM64 devices and x86_64 emulators.
 
 ## Build from source
 
@@ -71,7 +80,7 @@ cd fossblast
 ./build.sh
 ```
 
-With those tools present the build runs offline. It synthesizes thirteen WAV cues, links the resources with AAPT2, compiles Java 8 source with JDK 17, converts classes to DEX with D8, aligns the archive, signs it and verifies it. The output is `build/FOSSBlast.apk`. Rebuilds reuse `build/local-test.p12` in the same working directory. The build generates a local test key and a random development password under `build/`. Keep both private. These are for local testing only.
+With those tools present the build runs offline. It synthesizes thirteen WAV cues and an eight-second PCM loop, links the resources with AAPT2, compiles Java 8 source with JDK 17, converts classes to DEX with D8, aligns the archive, signs it and verifies it. The output is `build/FOSSBlast.apk`. Rebuilds reuse `build/local-test.p12` in the same working directory. The build generates a local test key and a random development password under `build/`. Keep both private. These are for local testing only.
 
 ## Install your build
 
@@ -94,7 +103,7 @@ adb devices
 ANDROID_SERIAL=emulator-5554 ./scripts/device-test.sh
 ```
 
-Replace the example serial with your emulator’s. Keep it unlocked. The suite sends touch events through the game view and checks cancellation, multiple fingers, focus loss, Back, clears, refills, mode switching, settings, restart and game over. It opens Android Home while a drag is active in each mode, brings the game back and checks that the first new drag places exactly once. It then force-stops the app and compares both saves in a fresh process.
+Replace the example serial with your emulator’s. Keep it unlocked. The suite sends touch events through the game view and checks cancellation, multiple fingers, focus loss, Back, clears, refills, mode switching, settings, restart and game over. It opens Android Home while a drag is active in each mode, brings the game back and checks that the first new drag places exactly once. It checks the advancing audio playback head, master mute, independent Music and SFX controls, simulated audio focus loss and gain, pause, Home and release on destruction. It also checks the single-rise, single-decay bloom and Calm setting. It then force-stops the app and compares both saves and preferences in a fresh process. Emulator checks cannot measure speaker quality or physical haptics.
 
 To inspect the package offline, run the following in the project directory.
 
@@ -114,7 +123,8 @@ bt="$ANDROID_HOME/build-tools/35.0.1"
 | `Pieces.java`, `HyperDealer.java` | Shape geometry, seeded draw order, 1.1 mapping and bounded Hyper tray selection |
 | `GameActivity.java`, `GameView.java` | Lifecycle, touch, accessible actions, layout, menus and animation |
 | `Studio.java`, `res/` | Canvas artwork, adaptive launcher icon and theme |
-| `Chimes.java`, `scripts/tones.py` | SoundPool playback and original synthesis |
+| `Chimes.java`, `scripts/tones.py` | SoundPool playback and original cue synthesis |
+| `Beat.java`, `scripts/beat.py` | Audio focus, sample clock and synthesized looping rhythm |
 | `test/`, `integration/` | JVM tests and Android instrumentation |
 
 See [ASSETS.md](ASSETS.md) for authorship and [LICENSE](LICENSE) for the MIT license.
