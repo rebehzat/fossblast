@@ -545,11 +545,11 @@ final class GameView extends FrameLayout {
         if (!animate) sweep.cancel();
         int sweepAge=sweep.elapsed(now);
         c.drawBitmap(background,0,0,null);
-        if (sweepAge>=0) art.wash(c,getWidth(),getHeight(),left,top,unit,board,sweepAge);
+        art.on(c);
+        if (sweepAge>=0) art.wash(getWidth(),getHeight(),top,unit,sweepAge);
         c.save();
         c.translate(left,top);
         c.scale(unit,unit);
-        art.on(c);
         long age=last==null ? 2000 : now-movedAt;
         if (!motion) age=2000;
         if (game.hyper) {
@@ -558,7 +558,7 @@ final class GameView extends FrameLayout {
                 beatPhase=beat.phase(now);
             }
             art.aurora(board,tray,motion ? rainbowPhase : 0,motion ? beatPhase : .5f);
-            if (animate && !queued && (last==null || age>=790 || (age>=480 && last.clears.count()==0))) {
+            if (animate && sweepAge<0 && !queued && (last==null || age>=790 || (age>=480 && last.clears.count()==0))) {
                 queued=true;
                 postDelayed(ambient,32);
             }

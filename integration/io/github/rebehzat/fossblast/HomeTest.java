@@ -111,14 +111,23 @@ public final class HomeTest extends Instrumentation {
         Game expected=Game.restore(g.save());
         check(expected.place(slot,target%8,target%64/8)!=null,"expected move");
         int paused=pauses, resumed=resumes;
+        long[] sweepStart={0};
         ui(()->{
+            if (g.hyper) {
+                sweepStart[0]=SystemClock.uptimeMillis();
+                check(view.sweep.trigger(sweepStart[0],true,2,1,true),"start sweep before Home");
+            }
             touch(MotionEvent.ACTION_DOWN,start,view.tray);
             touch(MotionEvent.ACTION_MOVE,x,y);
             activity.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         });
         await(()->pauses>paused && !activity.hasWindowFocus(),"Home and pause");
-        ui(()->check(!view.beat.playing() && !view.cuesEnabled(),"audio continued on Home"));
+        ui(()->{
+            check(!view.beat.playing() && !view.cuesEnabled(),"audio continued on Home");
+            // Query the original instant so a slow task switch cannot hide a missed cancel.
+            if (g.hyper) check(view.sweep.elapsed(sweepStart[0])<0,"sweep survived Home");
+        });
         getTargetContext().startActivity(new Intent(activity,GameActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
         await(()->resumes>resumed && activity.hasWindowFocus(),"return to game");

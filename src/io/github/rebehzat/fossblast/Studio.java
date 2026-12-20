@@ -16,43 +16,57 @@ final class Studio {
     private final Matrix spin=new Matrix();
     private float phase;
 
-    // Horizontal stripes share one feathered edge. Cache the stops and shaders.
-    private static final int[] PRIDE={0xffff2420,0xffff8610,0xffffe829,0xff14c45c,0xff1865ff,0xffad39ee};
-    private final Shader[] stripes=new Shader[PRIDE.length];
-    private final Paint veil=new Paint();
+    // Flat, opaque interiors. Short color transitions soften the internal seams.
+    // The first and last eighths feather to transparent in the adjacent hue.
+    private static final int RED=0xffe3393e, ORANGE=0xffe97820, YELLOW=0xffdaba1a,
+            GREEN=0xff13a85d, BLUE=0xff2e71e5, VIOLET=0xff9644d9;
+    private final Paint flag=new Paint();
+    private final Path protectedAreas=new Path();
+    private float flagTop,flagBottom;
+
     Studio() {
-        for (int i=0;i<stripes.length;i++) {
-            int color=PRIDE[i];
-            stripes[i]=new LinearGradient(-PrideSweep.FEATHER,0,0,0,
-                    new int[]{color,alpha(color,.84f),alpha(color,.5f),alpha(color,.16f),alpha(color,0)},
-                    null,Shader.TileMode.CLAMP);
-        }
+        flag.setShader(new LinearGradient(0,0,0,8,new int[]{
+            alpha(RED,0),alpha(RED,.16f),alpha(RED,.5f),alpha(RED,.84f),RED,
+            RED,ORANGE,ORANGE,YELLOW,YELLOW,GREEN,GREEN,BLUE,BLUE,VIOLET,
+            VIOLET,alpha(VIOLET,.84f),alpha(VIOLET,.5f),alpha(VIOLET,.16f),alpha(VIOLET,0)
+        },new float[]{
+            0,.25f/8,.5f/8,.75f/8,1f/8,
+            1.9f/8,2.1f/8,2.9f/8,3.1f/8,3.9f/8,4.1f/8,4.9f/8,5.1f/8,5.9f/8,6.1f/8,
+            7f/8,7.25f/8,7.5f/8,7.75f/8,1
+        },Shader.TileMode.CLAMP));
     }
 
-    // Draw across the whole window, with a lighter tint inside the board frame.
-    // Tile faces, scores, hints and effects are drawn afterwards at full contrast.
-    void wash(Canvas canvas,int w,int h,float left,float top,float unit,float board,int age) {
-        float x=left+14*unit, y=top+(board-10)*unit;
-        float right=left+386*unit, bottom=top+(board+362)*unit;
-        float strength=PrideSweep.strength(age), front=PrideSweep.front(age);
-        canvas.save();
-        canvas.clipOutRect(x,y,right,bottom);
-        bands(canvas,w,h,front,Math.round(87*strength));
-        canvas.restore();
-        canvas.save();
-        canvas.clipRect(x,y,right,bottom);
-        bands(canvas,w,h,front,Math.round(48*strength));
-        canvas.restore();
+    // Built once per layout. Leave the cached controls and grid gutters visible.
+    private void protect(float left,float top,float unit,float header,float scores,float board) {
+        Path mask=protectedAreas;
+        mask.rewind();
+        mask.setFillType(Path.FillType.EVEN_ODD);
+        mask.addRoundRect(12,header-26,187,header+26,18,18,Path.Direction.CW);
+        mask.addRoundRect(192,header-17,272,header+18,17,17,Path.Direction.CW);
+        mask.addCircle(302,header,22,Path.Direction.CW);
+        mask.addCircle(357,header,22,Path.Direction.CW);
+        mask.addCircle(46,scores-14,15,Path.Direction.CW);
+        mask.addRoundRect(14,board-10,386,board+362,21,21,Path.Direction.CW);
+        for (int i=0;i<64;i++) {
+            float x=24+(i%8)*44, y=board+(i/8)*44;
+            mask.addRoundRect(x+1.15f,y+1.15f,x+42.85f,y+42.85f,7,7,Path.Direction.CW);
+        }
+        Matrix m=new Matrix();
+        m.setScale(unit,unit);
+        m.postTranslate(left,top);
+        mask.transform(m);
     }
 
-    private void bands(Canvas canvas,int w,int h,float front,int opacity) {
-        canvas.scale(w,1);
-        canvas.translate(front,0);
-        veil.setAlpha(opacity);
-        for (int i=0;i<stripes.length;i++) {
-            veil.setShader(stripes[i]);
-            canvas.drawRect(-2,i*h/6f,2,(i+1)*h/6f,veil);
-        }
+    void wash(int w,int h,float top,float unit,int age) {
+        float y=h*PrideSweep.top(age);
+        flagTop=(y-top)/unit;
+        flagBottom=flagTop+h*PrideSweep.HEIGHT/unit;
+        c.save();
+        c.clipOutPath(protectedAreas);
+        c.translate(0,y);
+        c.scale(1,h*PrideSweep.STRIPE);
+        c.drawRect(0,0,w,8,flag);
+        c.restore();
     }
 
     // Position in a continuous rainbow. Moving the shader leaves the wells and tiles still.
@@ -216,7 +230,11 @@ final class Studio {
     private final Paint blit = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private Canvas c;
 
-    void on(Canvas canvas) { c = canvas; }
+    void on(Canvas canvas) {
+        c=canvas;
+        flagTop=Float.MAX_VALUE;
+        flagBottom=-Float.MAX_VALUE;
+    }
 
     private Paint fill(int color) {
         p.setShader(null);
@@ -283,7 +301,16 @@ final class Studio {
         p.setTextSize(size);
         float measured = p.measureText(s);
         if (measured > max) p.setTextSize(size * max / measured);
-        c.drawText(s,x,centerY - (p.ascent()+p.descent())*.5f,p);
+        float baseline=centerY-(p.ascent()+p.descent())*.5f;
+        // A dark edge keeps live text legible as the brighter stripes pass.
+        float overlap=Math.min(centerY-flagTop,flagBottom-centerY)+size*.5f;
+        if (overlap>0) {
+            fill(alpha(0xff10132f,overlap/size)).setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(3,size*.15f));
+            c.drawText(s,x,baseline,p);
+            fill(color);
+        }
+        c.drawText(s,x,baseline,p);
     }
 
     void caps(String s, float x, float y, int color) {
@@ -381,6 +408,7 @@ final class Studio {
         poly(0x166564fa,r,bottom-211,312,bottom-38,143,bottom);
         poly(0x1956ffe6,r,bottom-61,312,bottom-38,241,bottom);
         if (hyper) {
+            protect(left,top,unit,header,scores,board);
             halo(50,board-53,300,0x6da633b3);
             halo(357,tray-48,260,0x6035cadf);
             halo(175,bottom+32,230,0x73c740af);

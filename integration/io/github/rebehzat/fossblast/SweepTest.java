@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -13,6 +14,8 @@ import java.io.IOException;
 /** Trigger through Activity input. Sample the Android renderer at fixed times
  * so even a software emulator can inspect the complete animation. */
 final class SweepTest {
+    private static final int MIDDLE=PrideSweep.DURATION/2;
+    private static final int[] FLAG={0xffe3393e,0xffe97820,0xffdaba1a,0xff13a85d,0xff2e71e5,0xff9644d9};
     private final HomeTest test;
     private final SharedPreferences prefs;
     private final File folder;
@@ -21,7 +24,7 @@ final class SweepTest {
         this.test=test;
         Context target=test.getTargetContext();
         prefs=target.getSharedPreferences("local",Context.MODE_PRIVATE);
-        folder=new File(target.getExternalFilesDir(null),"sweep");
+        folder=new File(target.getExternalFilesDir(null),"sweep-1.5");
         test.check(folder.isDirectory() || folder.mkdirs(),"frame directory");
     }
 
@@ -69,34 +72,72 @@ final class SweepTest {
     }
 
     private void suppressed(String name) throws IOException {
-        Bitmap actual=frame(name,PrideSweep.PEAK);
+        Bitmap actual=frame(name,MIDDLE);
         test.ui(test.view.sweep::cancel);
-        test.check(actual.sameAs(frame(null,PrideSweep.PEAK)),name+" changed the frame");
+        test.check(actual.sameAs(frame(null,MIDDLE)),name+" changed the frame");
     }
 
-    // Compare with an identical render at the same clock time, minus the sweep.
-    // Allow foreground objects, e.g. opaque gems, to occlude some samples.
-    private void colors(Bitmap peak,Bitmap reference) {
-        int[] flag={0xff2420,0xff8610,0xffe829,0x14c45c,0x1865ff,0xad39ee};
-        int w=peak.getWidth(),h=peak.getHeight();
+    // Check interior colors against the actual opaque RGB values. The test
+    // positions are independent of the production motion and shader math.
+    private void colors(Bitmap image,float top) {
+        int w=image.getWidth(),h=image.getHeight();
         for (int band=0;band<6;band++) {
             int matches=0,total=0;
-            for (int y=band*h/6+1;y<(band+1)*h/6;y+=5) for (int x=1;x<w;x+=5) {
-                int a=peak.getPixel(x,y), b=reference.getPixel(x,y);
-                if (a!=b && (tinted(a,b,flag[band],48) || tinted(a,b,flag[band],87))) matches++;
+            int y0=Math.round((top+(band+.25f)*.05f)*h);
+            int y1=Math.round((top+(band+.75f)*.05f)*h);
+            for (int y=y0;y<y1;y++) for (int x=0;x<w;x+=3) {
+                if (image.getPixel(x,y)==FLAG[band]) matches++;
                 total++;
             }
-            test.check(matches>total/3,"wrong or faint stripe "+band);
+            // Controls and pieces can obscure parts of the flag. Require a
+            // broad opaque swath in the middle, even across the grid itself.
+            test.check(matches>total*(top==.35f ? .30f : .04f),"opaque stripe "+band+" at "+top);
         }
     }
 
-    private boolean tinted(int a,int b,int color,int opacity) {
-        for (int shift=0;shift<=16;shift+=8) {
-            int base=(b>>shift)&255, tint=(color>>shift)&255;
-            int expected=base+(tint-base)*opacity/255;
-            if (Math.abs(((a>>shift)&255)-expected)>4) return false;
+    private void compare(Bitmap actual,Bitmap reference) {
+        int h=actual.getHeight();
+        int edges=0;
+        for (int y=0;y<h;y++) {
+            float row=(y+.5f)/h;
+            int a=actual.getPixel(1,y), b=reference.getPixel(1,y);
+            if (row<.295f || row>.705f) test.check(a==b,"tint outside moving band");
+            if ((row>.31f && row<.34f) || (row>.66f && row<.69f)) {
+                if (a!=b && a!=FLAG[0] && a!=FLAG[5]) edges++;
+            }
         }
-        return true;
+        test.check(edges>h*.04f,"missing soft edges");
+        // A placed tile and a grid gutter must stay in front of the stripes.
+        GameView v=test.view;
+        for (int x:new int[]{68,90,288}) {
+            int px=Math.round((v.left+x*v.unit)/2);
+            int py=Math.round((v.top+(v.board+(x==288 ? 242 : 110))*v.unit)/2);
+            test.check(actual.getPixel(px,py)==reference.getPixel(px,py),"tile or grid covered");
+        }
+    }
+
+    private void placeDuringSweep() {
+        long wait=test.view.movedAt+PrideSweep.COOLDOWN-SystemClock.uptimeMillis();
+        if (wait>0) SystemClock.sleep(wait);
+        test.ui(()->{
+            GameView v=test.view;
+            Game expected=Game.restore(v.game.save());
+            int cell=0;
+            while (cell<64 && !expected.fits(1,cell%8,cell/8)) cell++;
+            test.check(cell<64 && expected.place(1,cell%8,cell/8)!=null,"second move fixture");
+            float x=46+44*(cell%8), y=v.board+22+44*(cell/8);
+            long next=SystemClock.uptimeMillis();
+            test.check(v.sweep.trigger(next,true,1,3,true),"combo");
+            test.touch(MotionEvent.ACTION_DOWN,200,v.tray);
+            test.touch(MotionEvent.ACTION_UP,200,v.tray);
+            test.touch(MotionEvent.ACTION_DOWN,x,y);
+            test.touch(MotionEvent.ACTION_UP,x,y);
+            test.check(v.game.save().equals(expected.save()),"sweep blocked placement");
+            test.check(v.sweep.elapsed(v.movedAt)>=0,"placement outside sweep");
+            test.check(v.sweep.elapsed(next+MIDDLE)==MIDDLE,"placement replaced sweep");
+            v.suspend();
+            test.check(v.sweep.elapsed(next+MIDDLE)<0,"pause cancellation");
+        });
     }
 
     void run(boolean reduced) throws IOException {
@@ -117,19 +158,17 @@ final class SweepTest {
             test.ui(()->test.view.getChildAt(0).performClick());
             test.check(prefs.edit().putString("hyper.run",fixture(true)).commit(),"reset fixture");
             clear(true,false,true);
-            frame("enter",190);
-            Bitmap peak=frame("peak",PrideSweep.PEAK);
-            frame("fade",600);
-            frame("end",PrideSweep.DURATION);
+            frame("enter",225);
+            colors(frame("top",525),0);
+            Bitmap middle=frame("middle",MIDDLE);
+            colors(middle,.35f);
+            colors(frame("bottom",1575),.70f);
+            frame("exit",1875);
+            Bitmap end=frame("end",PrideSweep.DURATION);
             test.ui(test.view.sweep::cancel);
-            colors(peak,frame("reference",PrideSweep.PEAK));
-            test.ui(()->{
-                GameView v=test.view;
-                long next=v.movedAt+PrideSweep.COOLDOWN;
-                test.check(v.sweep.trigger(next,true,1,3,true),"combo");
-                v.suspend();
-                test.check(v.sweep.elapsed(next+1)<0,"pause cancellation");
-            });
+            compare(middle,frame("reference",MIDDLE));
+            test.check(end.sameAs(frame(null,PrideSweep.DURATION)),"sweep did not exit");
+            placeDuringSweep();
         }
         test.ui(test.activity::finish);
     }

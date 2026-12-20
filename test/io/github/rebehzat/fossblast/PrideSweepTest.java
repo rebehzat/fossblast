@@ -5,7 +5,34 @@ public final class PrideSweepTest {
         if (!pass) throw new AssertionError();
     }
 
+    private static void trajectory() {
+        float stripe=PrideSweep.STRIPE, height=PrideSweep.HEIGHT;
+        check(stripe>0 && height==8*stripe && height<.5f);
+        check(PrideSweep.top(0)+height<=0 && PrideSweep.top(PrideSweep.DURATION)>=1);
+        // Every sampled height, including the first and last scanlines, must
+        // see all six solid stripes exactly once, violet leading and red last.
+        for (int row=0;row<=100;row++) {
+            int previous=6, transitions=0;
+            float lastTop=PrideSweep.top(0);
+            for (int ms=1;ms<=PrideSweep.DURATION;ms++) {
+                float top=PrideSweep.top(ms);
+                check(top>lastTop && top-lastTop<.001f);
+                lastTop=top;
+                float position=(row/100f-top)/stripe-1;
+                if (position<0 || position>=6) continue;
+                int color=(int)position;
+                if (color!=previous) {
+                    check(color==previous-1);
+                    previous=color;
+                    transitions++;
+                }
+            }
+            check(transitions==6);
+        }
+    }
+
     public static void main(String[] args) {
+        trajectory();
         PrideSweep sweep=new PrideSweep();
         check(sweep.elapsed(0)<0);
         check(!sweep.trigger(0,false,2,3,true));
@@ -13,21 +40,10 @@ public final class PrideSweepTest {
         check(!sweep.trigger(0,true,0,4,true));
         check(!sweep.trigger(0,true,1,2,true));
         check(sweep.trigger(0,true,1,3,true));
-        check(PrideSweep.DURATION>=550 && PrideSweep.DURATION<=850);
-        check(PrideSweep.COOLDOWN>PrideSweep.DURATION);
-        float previous=0, edge=0;
+        check(PrideSweep.COOLDOWN>=2*PrideSweep.DURATION);
         for (int i=0;i<PrideSweep.COOLDOWN;i++) {
             check(!sweep.trigger(i,true,2,4,true));
             check(sweep.elapsed(i)==(i<PrideSweep.DURATION ? i : -1));
-            float level=PrideSweep.strength(i), front=PrideSweep.front(i);
-            check(level>=0 && level<=1 && Math.abs(level-previous)<.005f);
-            check(i<=PrideSweep.PEAK ? level>=previous : level<=previous);
-            check(front>=edge && front-edge<.005f);
-            if (i>=PrideSweep.PEAK) check(front==1+PrideSweep.FEATHER);
-            if (i==0 || i>=PrideSweep.DURATION) check(level==0);
-            if (i==PrideSweep.PEAK) check(level==1);
-            previous=level;
-            edge=front;
         }
         int next=PrideSweep.COOLDOWN;
         check(sweep.trigger(next,true,2,1,true));

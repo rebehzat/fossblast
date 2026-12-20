@@ -34,4 +34,5 @@ for phase in sweep reduced; do
     adb shell am instrument -w -e phase "$phase" io.github.rebehzat.fossblast.check/io.github.rebehzat.fossblast.HomeTest | tee "build/$phase-result.txt"
     grep -q "FOSSBlast SWEEP PASS $phase" "build/$phase-result.txt"
 done
-adb pull /sdcard/Android/data/io.github.rebehzat.fossblast/files/sweep build/
+mkdir -p build/sweep
+adb pull /sdcard/Android/data/io.github.rebehzat.fossblast/files/sweep-1.5/. build/sweep/
