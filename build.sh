@@ -9,10 +9,11 @@ mode="${1:-apk}"
 pkg="io/github/rebehzat/fossblast"
 if [[ $mode == test ]]; then
     mkdir -p build/unit
-    javac --release 8 -encoding UTF-8 -d build/unit "src/$pkg/"{Game,Pieces,HyperDealer}.java "test/$pkg/"*.java
+    javac --release 8 -encoding UTF-8 -d build/unit "src/$pkg/"{Game,Pieces,HyperDealer,PrideSweep}.java "test/$pkg/"*.java
     java -ea -cp build/unit io.github.rebehzat.fossblast.PiecesTest
     java -ea -cp build/unit io.github.rebehzat.fossblast.GameTest
     java -ea -cp build/unit io.github.rebehzat.fossblast.HyperTest
+    java -ea -cp build/unit io.github.rebehzat.fossblast.PrideSweepTest
     exit
 fi
 [[ $mode == apk || $mode == integration ]] || { echo "Use ./build.sh [apk|test|integration]"; exit 1; }

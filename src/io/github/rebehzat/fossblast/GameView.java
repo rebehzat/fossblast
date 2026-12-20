@@ -44,7 +44,8 @@ final class GameView extends FrameLayout {
     private long clearTargets;
     private float rainbowPhase;
     private long messageUntil;
-    private long movedAt;
+    final PrideSweep sweep=new PrideSweep();
+    long movedAt;
     private Game.Move last;
     private Pieces.Shape placed;
     private int placedX, placedY;
@@ -187,6 +188,7 @@ final class GameView extends FrameLayout {
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (!focused) {
+            sweep.cancel();
             interruptInput();
             beat.enable(false);
             chimes.hush();
@@ -197,6 +199,7 @@ final class GameView extends FrameLayout {
     }
 
     void backgrounded() {
+        sweep.cancel();
         foreground=false;
         beat.enable(false);
         interruptInput();
@@ -205,6 +208,7 @@ final class GameView extends FrameLayout {
     }
 
     private void setPage(Page next) {
+        sweep.cancel();
         if (ended) next=Page.OVER;
         cancelGesture();
         removeCallbacks(finishRun);
@@ -225,6 +229,7 @@ final class GameView extends FrameLayout {
     }
 
     void shutdown() {
+        sweep.cancel();
         cancelGesture();
         removeCallbacks(finishRun);
         removeCallbacks(ambient);
@@ -407,6 +412,7 @@ final class GameView extends FrameLayout {
         fresh=before!=game.dealt();
         movedAt=SystemClock.uptimeMillis();
         int n=last.clears.count();
+        sweep.trigger(movedAt,game.hyper,n,game.combo,effects() && inPlay());
         reward=(n>1 ? n+" LINES   " : n==1 ? "LINE   " : "")+"+"+last.points+
             (game.combo>1 ? "   ×"+game.combo+" COMBO" : "");
         syncHand();
@@ -524,19 +530,29 @@ final class GameView extends FrameLayout {
             previewMask=game.preview(held,targetX,targetY);
     }
 
+    private boolean inPlay() {
+        return foreground && page==Page.PLAY && hasWindowFocus() && isShown();
+    }
+
     @Override protected void onDraw(Canvas c) {
+        drawScene(c,SystemClock.uptimeMillis());
+    }
+
+    void drawScene(Canvas c,long now) {
         if (background==null) return;
+        boolean motion=effects();
+        boolean animate=game.hyper && motion && inPlay();
+        if (!animate) sweep.cancel();
+        int sweepAge=sweep.elapsed(now);
         c.drawBitmap(background,0,0,null);
+        if (sweepAge>=0) art.wash(c,getWidth(),getHeight(),left,top,unit,board,sweepAge);
         c.save();
         c.translate(left,top);
         c.scale(unit,unit);
         art.on(c);
-        long now=SystemClock.uptimeMillis();
         long age=last==null ? 2000 : now-movedAt;
-        boolean motion=effects();
         if (!motion) age=2000;
         if (game.hyper) {
-            boolean animate=motion && foreground && page==Page.PLAY && hasWindowFocus() && isShown();
             if (animate) {
                 rainbowPhase=(now%14000L)/14000f;
                 beatPhase=beat.phase(now);
@@ -620,10 +636,9 @@ final class GameView extends FrameLayout {
                 choice>=0 ? "Tap a dot for the piece’s top left" :
                 playHint;
         art.label(advice,200,hint,14,choice>=0 || game.combo>0 ? ICE : SOFT,MED,362);
-        if (age<(last!=null && last.clears.count()==0 ? 480 : 790)) {
-            celebration(c,age);
-            postInvalidateOnAnimation();
-        }
+        boolean celebrating=age<(last!=null && last.clears.count()==0 ? 480 : 790);
+        if (celebrating) celebration(c,age);
+        if (celebrating || sweepAge>=0) postInvalidateOnAnimation();
         if (dragging && held>=0) drawDrag(now,motion);
         if (page!=Page.PLAY) {
             c.drawColor(0xc1050820);

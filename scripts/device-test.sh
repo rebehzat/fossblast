@@ -15,3 +15,23 @@ grep -q 'FOSSBlast HOME PASS' build/home-result.txt
 adb shell am force-stop io.github.rebehzat.fossblast
 adb shell am instrument -w -e phase restore io.github.rebehzat.fossblast.check/io.github.rebehzat.fossblast.HomeTest | tee build/process-result.txt
 grep -q 'FOSSBlast PROCESS PASS' build/process-result.txt
+
+# Check both OS motion policies in fresh processes, restoring the emulator afterwards.
+scale=$(adb shell settings get global animator_duration_scale | tr -d '\r')
+[[ "$scale" == null || "$scale" =~ ^[0-9]+([.][0-9]+)?$ ]] || exit 1
+restore_scale() {
+    if [[ "$scale" == null ]]; then
+        adb shell settings delete global animator_duration_scale
+    else
+        adb shell settings put global animator_duration_scale "$scale"
+    fi
+}
+trap restore_scale EXIT
+for phase in sweep reduced; do
+    value=1
+    if [[ "$phase" == reduced ]]; then value=0; fi
+    adb shell settings put global animator_duration_scale "$value"
+    adb shell am instrument -w -e phase "$phase" io.github.rebehzat.fossblast.check/io.github.rebehzat.fossblast.HomeTest | tee "build/$phase-result.txt"
+    grep -q "FOSSBlast SWEEP PASS $phase" "build/$phase-result.txt"
+done
+adb pull /sdcard/Android/data/io.github.rebehzat.fossblast/files/sweep build/

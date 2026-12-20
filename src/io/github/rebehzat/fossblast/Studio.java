@@ -16,6 +16,45 @@ final class Studio {
     private final Matrix spin=new Matrix();
     private float phase;
 
+    // Horizontal stripes share one feathered edge. Cache the stops and shaders.
+    private static final int[] PRIDE={0xffff2420,0xffff8610,0xffffe829,0xff14c45c,0xff1865ff,0xffad39ee};
+    private final Shader[] stripes=new Shader[PRIDE.length];
+    private final Paint veil=new Paint();
+    Studio() {
+        for (int i=0;i<stripes.length;i++) {
+            int color=PRIDE[i];
+            stripes[i]=new LinearGradient(-PrideSweep.FEATHER,0,0,0,
+                    new int[]{color,alpha(color,.84f),alpha(color,.5f),alpha(color,.16f),alpha(color,0)},
+                    null,Shader.TileMode.CLAMP);
+        }
+    }
+
+    // Draw across the whole window, with a lighter tint inside the board frame.
+    // Tile faces, scores, hints and effects are drawn afterwards at full contrast.
+    void wash(Canvas canvas,int w,int h,float left,float top,float unit,float board,int age) {
+        float x=left+14*unit, y=top+(board-10)*unit;
+        float right=left+386*unit, bottom=top+(board+362)*unit;
+        float strength=PrideSweep.strength(age), front=PrideSweep.front(age);
+        canvas.save();
+        canvas.clipOutRect(x,y,right,bottom);
+        bands(canvas,w,h,front,Math.round(87*strength));
+        canvas.restore();
+        canvas.save();
+        canvas.clipRect(x,y,right,bottom);
+        bands(canvas,w,h,front,Math.round(48*strength));
+        canvas.restore();
+    }
+
+    private void bands(Canvas canvas,int w,int h,float front,int opacity) {
+        canvas.scale(w,1);
+        canvas.translate(front,0);
+        veil.setAlpha(opacity);
+        for (int i=0;i<stripes.length;i++) {
+            veil.setShader(stripes[i]);
+            canvas.drawRect(-2,i*h/6f,2,(i+1)*h/6f,veil);
+        }
+    }
+
     // Position in a continuous rainbow. Moving the shader leaves the wells and tiles still.
     private int hue(float offset) {
         float h=7*((phase+offset)%1f);

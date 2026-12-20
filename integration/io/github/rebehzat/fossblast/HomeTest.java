@@ -22,11 +22,13 @@ public final class HomeTest extends Instrumentation {
     private volatile int pauses, resumes;
     private long started;
 
+    private String phase;
     private boolean restore;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
-        restore=args!=null && "restore".equals(args.getString("phase"));
+        phase=args==null ? "" : args.getString("phase","");
+        restore="restore".equals(phase);
         start();
     }
 
@@ -229,8 +231,13 @@ public final class HomeTest extends Instrumentation {
         Bundle result=new Bundle();
         try {
             DeviceTest.requireEmulator();
-            runTest();
-            result.putString("stream",restore ? "FOSSBlast PROCESS PASS" : "FOSSBlast HOME PASS");
+            if ("sweep".equals(phase) || "reduced".equals(phase)) {
+                new SweepTest(this).run("reduced".equals(phase));
+                result.putString("stream","FOSSBlast SWEEP PASS "+phase);
+            } else {
+                runTest();
+                result.putString("stream",restore ? "FOSSBlast PROCESS PASS" : "FOSSBlast HOME PASS");
+            }
             finish(-1,result);
         } catch (Throwable t) {
             result.putString("stream","HOME FAIL\n"+Log.getStackTraceString(t));
