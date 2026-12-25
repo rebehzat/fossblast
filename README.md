@@ -134,4 +134,6 @@ bt="$ANDROID_HOME/build-tools/35.0.1"
 | `Beat.java`, `scripts/beat.py` | Audio focus, sample clock and synthesized looping rhythm |
 | `test/`, `integration/` | JVM tests and Android instrumentation |
 
+Run `python3 scripts/test_tones.py` to verify all 13 audio resources independently of the Android SDK. Hyper's refreshed placement cue is under 160 ms, with warmer layered clear sounds and a longer cascade flourish. Classic cues and Hyper music are unchanged.
+
 See [ASSETS.md](ASSETS.md) for authorship and [LICENSE](LICENSE) for the MIT license.
