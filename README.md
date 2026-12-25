@@ -4,7 +4,7 @@ An offline Android puzzle with two endless modes. Fit three pieces at a time ont
 
 **New in 1.7** — The six-stripe Pride flag now passes in front of the entire game in 600 ms. In Hyper, clear two or more lines in one move, or clear a line at combo ×3 or higher, to see it. A grace move without a clear won’t trigger it.
 
-Hyper also has a four-bar beat, moving rainbow accents, touch feedback and a single soft bloom along each cleared line. Play at your own pace. The beat has no effect on scoring, piece selection, placement timing or combos.
+Hyper also has a four-bar electro-house beat, moving rainbow accents, touch feedback and a single soft bloom along each cleared line. Play at your own pace. The beat has no effect on scoring, piece selection, placement timing or combos.
 
 Tap **Hyper** to play with all 36 shapes and board-aware trays. In both modes, only full rows and columns clear. A filled 2 × 2 square stays on the board unless its tiles belong to a full line.
 
@@ -43,7 +43,7 @@ The question mark opens the rules. Pause lets you resume, restart the current bo
 
 The flag makes one downward pass across the app, clear of Android’s system bars and display cutouts. From top to bottom the stripes are red, orange, yellow, green, blue and violet. The solid colors span 30% of the available height, with a soft edge extending another 5% on each side. The flag briefly covers pieces, grid lines, controls and text. Taps and drags work as usual under it. The game paints the stripes on its own canvas and requests no overlay permission. Clears during the pass score normally without restarting it or queuing another pass. As soon as it ends, the next qualifying clear can start a new one. Pausing, switching modes or losing focus cancels it. Classic has no sweep.
 
-Hyper requests audio focus while playing music. The loop pauses on a focus interruption, when another app comes forward or when a menu opens. A temporary interruption can resume on focus gain. After a permanent loss, resume play from Pause to request focus again. The loop is generated locally at 120 BPM. A quiet backing track leaves room for the four-chord combo progression.
+Hyper requests audio focus while playing music. The loop pauses on a focus interruption, when another app comes forward or when a menu opens. A temporary interruption can resume on focus gain. After a permanent loss, resume play from Pause to request focus again. The loop is generated locally at 120 BPM with layered drums, syncopated bass, soft chord stabs and a sparse melodic motif. A quiet backing track leaves room for the four-chord combo progression.
 
 The game saves after each move and settings change, including the partially used hand and future draw position. Restart keeps your best and preferences. Android app data removal or uninstalling erases both saves.
 
@@ -134,6 +134,6 @@ bt="$ANDROID_HOME/build-tools/35.0.1"
 | `Beat.java`, `scripts/beat.py` | Audio focus, sample clock and synthesized looping rhythm |
 | `test/`, `integration/` | JVM tests and Android instrumentation |
 
-Run `python3 scripts/test_tones.py` to verify all 13 audio resources independently of the Android SDK. Hyper's refreshed placement cue is under 160 ms, with warmer layered clear sounds and a longer cascade flourish. Classic cues and Hyper music are unchanged.
+Run `python3 scripts/test_tones.py` to verify all 13 audio resources independently of the Android SDK. Hyper's refreshed placement cue is under 160 ms, with warmer layered clear sounds and a longer cascade flourish. Classic cues remain unchanged. The new Hyper beat retains the 8-second loop, 120 BPM clock and D-major progression. Run `python3 scripts/test_beat.py` to check its format, levels, seam and repeatability.
 
 See [ASSETS.md](ASSETS.md) for authorship and [LICENSE](LICENSE) for the MIT license.

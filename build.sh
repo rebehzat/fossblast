@@ -9,6 +9,7 @@ mode="${1:-apk}"
 pkg="io/github/rebehzat/fossblast"
 if [[ $mode == test ]]; then
     python3 scripts/test_tones.py
+    python3 scripts/test_beat.py
     mkdir -p build/unit
     javac --release 8 -encoding UTF-8 -d build/unit "src/$pkg/"{Game,Pieces,HyperDealer,PrideSweep}.java "test/$pkg/"*.java
     java -ea -cp build/unit io.github.rebehzat.fossblast.PiecesTest
