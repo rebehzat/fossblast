@@ -2,7 +2,9 @@
 
 An offline Android puzzle with two endless modes. Fit three pieces at a time onto an 8 × 8 board. There is no clock, level cap or move limit.
 
-**New in 1.7** — The six-stripe Pride flag now passes in front of the entire game in 600 ms. In Hyper, clear two or more lines in one move, or clear a line at combo ×3 or higher, to see it. A grace move without a clear won’t trigger it.
+**New in 1.8** — Hyper adds a shorter placement sound, layered chords for line clears and a new electro-house loop. Classic keeps its original sounds.
+
+The six-stripe Pride flag passes in front of the entire game in 600 ms. In Hyper, clear two or more lines in one move, or clear a line at combo ×3 or higher, to see it. A grace move without a clear won’t trigger it.
 
 Hyper also has a four-bar electro-house beat, moving rainbow accents, touch feedback and a single soft bloom along each cleared line. Play at your own pace. The beat has no effect on scoring, piece selection, placement timing or combos.
 
@@ -47,7 +49,7 @@ Hyper requests audio focus while playing music. The loop pauses on a focus inter
 
 The game saves after each move and settings change, including the partially used hand and future draw position. Restart keeps your best and preferences. Android app data removal or uninstalling erases both saves.
 
-**Upgrading an existing install** requires the original application ID and signing key. Version 1.7 keeps both save formats from 1.2 through 1.6 and retains the mixer settings. The animation is temporary and does not enter the save. Classic also reads 1.0 and 1.1 saves unchanged. For a Hyper game from 1.1, the app reconstructs all three slots from the saved seed, old draw index and original small-piece shuffle. It retains used slots, colors, board, score, best and any active combo. Earlier square bonuses stay in the score. The counter now shows lines only. The new save stores all three shape IDs, so switching, pausing and relaunching cannot reroll the current tray. Only the next refill uses the new dealer. The public build uses the application ID below. A separately packaged installation with a different ID keeps separate app data.
+**Upgrading an existing install** requires the original application ID and signing key. Version 1.8 keeps both save formats from 1.2 through 1.7 and retains the mixer settings. The animation is temporary and does not enter the save. Classic also reads 1.0 and 1.1 saves unchanged. For a Hyper game from 1.1, the app reconstructs all three slots from the saved seed, old draw index and original small-piece shuffle. It retains used slots, colors, board, score, best and any active combo. Earlier square bonuses stay in the score. The counter now shows lines only. The new save stores all three shape IDs, so switching, pausing and relaunching cannot reroll the current tray. Only the next refill uses the new dealer. The public build uses the application ID below. A separately packaged installation with a different ID keeps separate app data.
 
 Controls have English accessibility labels. Select a tray piece to expose legal positions as individual buttons with row, column and line counts. With no selection, the board describes the occupied columns by row. Tile colors are decorative. Motion effects honor Android's disabled animator setting. Haptics use the system feedback preference.
 
@@ -68,7 +70,7 @@ All state lives in private Android SharedPreferences. The manifest requests **ze
 
 ## Android compatibility
 
-FOSSBlast 1.7 is distributed here as source code under the MIT license. The app ID is `io.github.rebehzat.fossblast`. It targets Android 15 (API 35) and requires Android 8.0 (API 26) or newer. The build produces a standalone APK with no native libraries or secondary downloads. It runs on ARM64 devices and x86_64 emulators.
+FOSSBlast 1.8 is distributed here as source code under the MIT license. The app ID is `io.github.rebehzat.fossblast`. It targets Android 15 (API 35) and requires Android 8.0 (API 26) or newer. The build produces a standalone APK with no native libraries or secondary downloads. It runs on ARM64 devices and x86_64 emulators.
 
 ## Build from source
 
